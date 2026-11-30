@@ -151,7 +151,7 @@ veil/proxy.py    OpenAI-compatible privacy proxy
 veil/cli.py      demo / mask / ask / serve / cheatsheet
 veil/cheatsheet.py  decrypt a backup exported by the extension
 extension/       Chrome extension for claude.ai
-tools/open-cheatsheet.html  read a backup offline in any browser
+extension/open-cheatsheet.html  the self-opening cheatsheet page (also opens old .md.enc backups)
 tests/           offline tests
 ```
 

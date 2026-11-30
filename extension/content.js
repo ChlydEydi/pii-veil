@@ -5,7 +5,7 @@
  */
 (() => {
   "use strict";
-  const { Shield, encryptText, decryptText, buildCheatsheet, parseCheatsheet } = window.PiiVeil;
+  const { Shield, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening } = window.PiiVeil;
   const LOG = (...a) => console.debug("[pii-veil]", ...a);
 
   let shield = new Shield();  // the CURRENT chat's real <-> fake list
@@ -401,7 +401,13 @@
     td.arrow { color: #a1a1aa; width: 16px; } td.fake { color: #3730a3; }
     td.x { width: 24px; text-align: right; } button.forget { border: none; background: none; color: #a1a1aa; padding: 0 4px; font-size: 12px; }
     button.forget:hover { color: #b91c1c; }
-    input[type=password] { width: 100%; border: 1px solid #d4d4d8; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
+    .tabs { display: flex; gap: 4px; margin: 10px 0 4px; border-bottom: 1px solid #e4e4e7; }
+    .tab { border: none; background: none; border-radius: 0; padding: 6px 10px; font-size: 13px; color: #71717a; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .tab.active { color: #3730a3; border-bottom-color: #4f46e5; font-weight: 600; }
+    .pw { position: relative; } .pw input { padding-right: 34px !important; }
+    .eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: none; background: none; padding: 4px; color: #71717a; line-height: 0; }
+    .eye:hover { color: #3730a3; } .eye .slash { display: none; } .eye.on .slash { display: inline; }
+    input[type=password], input.shown { width: 100%; border: 1px solid #d4d4d8; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
     textarea { width: 100%; min-height: 60px; border: 1px solid #d4d4d8; border-radius: 8px; padding: 6px; font-size: 12px; resize: vertical; }
     button { border: 1px solid #d4d4d8; background: #fff; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
     button.primary { background: #4f46e5; color: #fff; border-color: #4f46e5; }
@@ -417,27 +423,55 @@
   <div class="badge" id="badge"></div>
   <div class="panel" id="panel">
     <div class="row"><h3>🛡 pii-veil</h3><button class="switch" id="toggle" title="Turn protection on/off"></button></div>
-    <p class="sub">Claude only receives fake names and details. You see the real ones.</p>
-    <h4>What Claude saw (last message)</h4>
-    <pre id="last"></pre>
-    <h4>Hidden in this chat (real → fake)</h4>
-    <div id="map"></div>
-    <h4>Backup (cheatsheet)</h4>
-    <p class="sub">Your real ↔ fake lists live only in this browser. Export an encrypted copy so you can restore the real names on another computer. <span id="lastBackup"></span></p>
-    <input type="password" id="pw1" placeholder="Password (at least 8 characters)" autocomplete="new-password">
-    <input type="password" id="pw2" placeholder="Repeat password (for export)" autocomplete="new-password" style="margin-top:6px">
-    <div class="row" style="margin-top:6px"><button class="primary" id="export">💾 Export cheatsheet</button>
-      <button id="import">📂 Import cheatsheet</button></div>
-    <input type="file" id="importFile" accept=".enc,.json,text/plain" style="display:none">
-    <h4>Always hide these names</h4>
-    <p class="sub">One per line. For people the built-in list doesn't know.</p>
-    <textarea id="names" placeholder="e.g.&#10;Jane Doe&#10;Acme Logistics"></textarea>
-    <div class="row" style="margin-top:6px"><button class="primary" id="saveNames">Save list</button>
-      <button class="danger" id="clear">Forget all in this chat</button></div>
+    <div class="tabs" role="tablist">
+      <button class="tab active" role="tab" data-tab="protect">Protection</button>
+      <button class="tab" role="tab" data-tab="backup">Backup</button>
+    </div>
+    <section id="tab-protect">
+      <p class="sub">Claude only receives fake names and details. You see the real ones.</p>
+      <h4>What Claude saw (last message)</h4>
+      <pre id="last"></pre>
+      <h4>Hidden in this chat (real → fake)</h4>
+      <div id="map"></div>
+      <h4>Always hide these names</h4>
+      <p class="sub">One per line. For people the built-in list doesn't know.</p>
+      <textarea id="names" placeholder="e.g.&#10;Jane Doe&#10;Acme Logistics"></textarea>
+      <div class="row" style="margin-top:6px"><button class="primary" id="saveNames">Save list</button>
+        <button class="danger" id="clear">Forget all in this chat</button></div>
+    </section>
+    <section id="tab-backup" hidden>
+      <p class="sub">Your real ↔ fake lists live only in this browser. Export an encrypted cheatsheet so you can restore the real names on another computer. <span id="lastBackup"></span></p>
+      <h4>Export</h4>
+      <p class="sub">Downloads one file. Double-click it any time to see your real names; it asks for this password.</p>
+      <div class="pw"><input type="password" id="pw1" placeholder="Password (at least 8 characters)" autocomplete="new-password"><button class="eye" type="button" data-for="pw1" title="Show password" aria-label="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><line class="slash" x1="3" y1="3" x2="21" y2="21"/></svg></button></div>
+      <div class="pw" style="margin-top:6px"><input type="password" id="pw2" placeholder="Repeat password" autocomplete="new-password"><button class="eye" type="button" data-for="pw2" title="Show password" aria-label="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><line class="slash" x1="3" y1="3" x2="21" y2="21"/></svg></button></div>
+      <div class="row" style="margin-top:8px"><button class="primary" id="export">💾 Export cheatsheet</button></div>
+      <h4>Import</h4>
+      <p class="sub">On a new computer: type the cheatsheet's password, then choose the file.</p>
+      <div class="pw"><input type="password" id="pw3" placeholder="Cheatsheet password" autocomplete="current-password"><button class="eye" type="button" data-for="pw3" title="Show password" aria-label="Show password"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><line class="slash" x1="3" y1="3" x2="21" y2="21"/></svg></button></div>
+      <div class="row" style="margin-top:8px"><button id="import">📂 Import cheatsheet</button></div>
+      <input type="file" id="importFile" accept=".html,.htm,.enc,.json,text/plain,text/html" style="display:none">
+    </section>
   </div>
   <div class="toast" id="toast"></div>`;
   const $ = (id) => ui.getElementById(id);
   (document.body || document.documentElement).appendChild(host);
+
+  ui.querySelectorAll(".tab").forEach((t) => (t.onclick = () => {
+    ui.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
+    $("tab-protect").hidden = t.dataset.tab !== "protect";
+    $("tab-backup").hidden = t.dataset.tab !== "backup";
+  }));
+  ui.querySelectorAll(".eye").forEach((b) => (b.onclick = () => {
+    const input = $(b.dataset.for), show = input.type === "password";
+    input.type = show ? "text" : "password";
+    input.classList.toggle("shown", show);
+    b.classList.toggle("on", show);
+    b.title = b.ariaLabel = show ? "Hide password" : "Show password";
+  }));
+  const hidePasswords = () => ["pw1", "pw2", "pw3"].forEach((id) => {
+    $(id).value = ""; $(id).type = "password"; $(id).classList.remove("shown");
+  }) || ui.querySelectorAll(".eye").forEach((b) => b.classList.remove("on"));
 
   $("badge").onclick = () => { $("panel").classList.toggle("open"); render(); };
   $("toggle").onclick = () => { enabled = !enabled; save(); render(); toast(enabled ? "🛡 pii-veil is ON" : "pii-veil is OFF: messages go to Claude unmasked", !enabled); };
@@ -453,23 +487,25 @@
     try {
       $("export").disabled = true;
       const { markdown, items } = buildCheatsheet(allData());
-      const file = await encryptText(markdown, pw);
+      const encrypted = await encryptText(markdown, pw);
+      const template = await (await fetch(chrome.runtime.getURL("open-cheatsheet.html"))).text();
+      const file = makeSelfOpening(template, encrypted);
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([file], { type: "application/json" }));
-      a.download = `pii-veil-cheatsheet-${new Date().toISOString().slice(0, 10)}.md.enc`;
+      a.href = URL.createObjectURL(new Blob([file], { type: "text/html" }));
+      a.download = `pii-veil-cheatsheet-${new Date().toISOString().slice(0, 10)}.html`;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       lastBackup = new Date().toLocaleString();
       store.set({ veilLastBackup: lastBackup });
-      $("pw1").value = $("pw2").value = "";
+      hidePasswords();
       render();
-      toast(`💾 Exported ${items} hidden item${items === 1 ? "" : "s"}. Keep the file and your password safe: without the password it can't be opened.`);
+      toast(`💾 Exported ${items} hidden item${items === 1 ? "" : "s"}. Double-click the file to see your real names. Keep it and your password safe: without the password it can't be opened.`);
     } catch (e) {
       toast(`⚠️ Export failed: ${e.message}`, true);
     } finally { $("export").disabled = false; }
   };
   $("import").onclick = () => {
-    if ($("pw1").value.length < 1) return toast("Type the cheatsheet's password first, then choose the file.", true);
+    if ($("pw3").value.length < 1) return toast("Type the cheatsheet's password first, then choose the file.", true);
     $("importFile").value = "";
     $("importFile").click();
   };
@@ -477,7 +513,7 @@
     const file = $("importFile").files[0];
     if (!file) return;
     try {
-      const data = parseCheatsheet(await decryptText(await file.text(), $("pw1").value));
+      const data = parseCheatsheet(await decryptText(await file.text(), $("pw3").value));
       let added = 0, kept = 0;
       for (const [id, c] of Object.entries(data.chats || {})) {
         const mine = chats[id];
@@ -488,7 +524,7 @@
       names = [...new Set([...names, ...(data.names || [])])];
       if (!legacy && data.legacy) legacy = data.legacy;
       cache.clear();
-      $("pw1").value = $("pw2").value = "";
+      hidePasswords();
       switchChat(true); // load the restored list for the open chat first...
       save();           // ...then save, so the empty list can't overwrite it
       toast(`📂 Restored ${added} chat${added === 1 ? "" : "s"}` + (kept ? ` (kept ${kept} that already had data here)` : "") + ". Real names will show again.");
