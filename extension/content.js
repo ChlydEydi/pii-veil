@@ -5,7 +5,7 @@
  */
 (() => {
   "use strict";
-  const { Shield } = window.PiiVeil;
+  const { Shield, encryptText, decryptText, buildCheatsheet, parseCheatsheet } = window.PiiVeil;
   const LOG = (...a) => console.debug("[pii-veil]", ...a);
 
   let shield = new Shield();  // the CURRENT chat's real <-> fake list
@@ -18,17 +18,20 @@
   let known = {};             // names found before, in any chat -> always detect them
   let legacy = null;          // list from version 0.1 (one list for all chats)
   let currentKey = null;
+  let lastBackup = "";        // when the cheatsheet was last exported
+  let chatTitle = "";         // real title of the current chat (for the cheatsheet)
   const cache = new Map();    // chatId -> Shield, for sidebar titles
 
   // ------------------------------------------------------------ storage
   const store = chrome.storage.local;
-  const ready = store.get(["veilChats", "veilKnown", "veilLegacy", "veilState", "veilNames", "veilEnabled"]).then((d) => {
+  const ready = store.get(["veilChats", "veilKnown", "veilLegacy", "veilState", "veilNames", "veilEnabled", "veilLastBackup"]).then((d) => {
     chats = d.veilChats || {};
     known = d.veilKnown || {};
     legacy = d.veilLegacy || d.veilState || null;       // migrate the old single list
     if (d.veilState) { store.set({ veilLegacy: d.veilState }); store.remove("veilState"); }
     names = d.veilNames || [];
     enabled = d.veilEnabled !== false;
+    lastBackup = d.veilLastBackup || "";
     loaded = true;
     switchChat(true);
   });
@@ -39,7 +42,7 @@
 
   function save() {
     if (currentKey && currentKey !== "new") {
-      chats[currentKey] = { state: shield.toJSON(), last: lastSent };
+      chats[currentKey] = { state: shield.toJSON(), last: lastSent, title: chatTitle || (chats[currentKey] || {}).title || "" };
       cache.set(currentKey, shield);
     }
     if (!alive()) return;
@@ -55,6 +58,7 @@
     if (!loaded) return;
     const key = chatKey();
     if (key === currentKey && !force) return;
+    chatTitle = (chats[key] || {}).title || "";
     if (currentKey === "new" && key !== "new" && shield.mapping().length) {
       // the new chat just got its id: keep the list we used for its first message
       currentKey = key;
@@ -281,6 +285,10 @@
     if (enabled && shield.mapping().length) {
       const t = shield.unmask(document.title);
       if (t !== document.title) document.title = t;
+      const title = t.replace(/\s*[-–]\s*Claude\s*$/, "").trim();
+      if (currentKey && currentKey !== "new" && title && title !== chatTitle && !/^(new (chat|session)|claude)$/i.test(title)) {
+        chatTitle = title; save();
+      }
     }
   }, 800);
 
@@ -393,6 +401,7 @@
     td.arrow { color: #a1a1aa; width: 16px; } td.fake { color: #3730a3; }
     td.x { width: 24px; text-align: right; } button.forget { border: none; background: none; color: #a1a1aa; padding: 0 4px; font-size: 12px; }
     button.forget:hover { color: #b91c1c; }
+    input[type=password] { width: 100%; border: 1px solid #d4d4d8; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
     textarea { width: 100%; min-height: 60px; border: 1px solid #d4d4d8; border-radius: 8px; padding: 6px; font-size: 12px; resize: vertical; }
     button { border: 1px solid #d4d4d8; background: #fff; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
     button.primary { background: #4f46e5; color: #fff; border-color: #4f46e5; }
@@ -413,6 +422,13 @@
     <pre id="last"></pre>
     <h4>Hidden in this chat (real → fake)</h4>
     <div id="map"></div>
+    <h4>Backup (cheatsheet)</h4>
+    <p class="sub">Your real ↔ fake lists live only in this browser. Export an encrypted copy so you can restore the real names on another computer. <span id="lastBackup"></span></p>
+    <input type="password" id="pw1" placeholder="Password (at least 8 characters)" autocomplete="new-password">
+    <input type="password" id="pw2" placeholder="Repeat password (for export)" autocomplete="new-password" style="margin-top:6px">
+    <div class="row" style="margin-top:6px"><button class="primary" id="export">💾 Export cheatsheet</button>
+      <button id="import">📂 Import cheatsheet</button></div>
+    <input type="file" id="importFile" accept=".enc,.json,text/plain" style="display:none">
     <h4>Always hide these names</h4>
     <p class="sub">One per line. For people the built-in list doesn't know.</p>
     <textarea id="names" placeholder="e.g.&#10;Jane Doe&#10;Acme Logistics"></textarea>
@@ -425,6 +441,63 @@
 
   $("badge").onclick = () => { $("panel").classList.toggle("open"); render(); };
   $("toggle").onclick = () => { enabled = !enabled; save(); render(); toast(enabled ? "🛡 pii-veil is ON" : "pii-veil is OFF: messages go to Claude unmasked", !enabled); };
+  // ---- cheatsheet export / import
+  const allData = () => {
+    save();
+    return { exported: new Date().toLocaleString(), chats, known, names, legacy };
+  };
+  $("export").onclick = async () => {
+    const pw = $("pw1").value;
+    if (pw.length < 8) return toast("Choose a password of at least 8 characters.", true);
+    if (pw !== $("pw2").value) return toast("The two passwords don't match.", true);
+    try {
+      $("export").disabled = true;
+      const { markdown, items } = buildCheatsheet(allData());
+      const file = await encryptText(markdown, pw);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([file], { type: "application/json" }));
+      a.download = `pii-veil-cheatsheet-${new Date().toISOString().slice(0, 10)}.md.enc`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      lastBackup = new Date().toLocaleString();
+      store.set({ veilLastBackup: lastBackup });
+      $("pw1").value = $("pw2").value = "";
+      render();
+      toast(`💾 Exported ${items} hidden item${items === 1 ? "" : "s"}. Keep the file and your password safe: without the password it can't be opened.`);
+    } catch (e) {
+      toast(`⚠️ Export failed: ${e.message}`, true);
+    } finally { $("export").disabled = false; }
+  };
+  $("import").onclick = () => {
+    if ($("pw1").value.length < 1) return toast("Type the cheatsheet's password first, then choose the file.", true);
+    $("importFile").value = "";
+    $("importFile").click();
+  };
+  $("importFile").onchange = async () => {
+    const file = $("importFile").files[0];
+    if (!file) return;
+    try {
+      const data = parseCheatsheet(await decryptText(await file.text(), $("pw1").value));
+      let added = 0, kept = 0;
+      for (const [id, c] of Object.entries(data.chats || {})) {
+        const mine = chats[id];
+        const mineEmpty = !mine || !new Shield(mine.state).mapping().length;
+        if (mineEmpty) { chats[id] = c; added++; } else kept++;
+      }
+      known = Object.assign({}, data.known || {}, known);
+      names = [...new Set([...names, ...(data.names || [])])];
+      if (!legacy && data.legacy) legacy = data.legacy;
+      cache.clear();
+      $("pw1").value = $("pw2").value = "";
+      switchChat(true); // load the restored list for the open chat first...
+      save();           // ...then save, so the empty list can't overwrite it
+      toast(`📂 Restored ${added} chat${added === 1 ? "" : "s"}` + (kept ? ` (kept ${kept} that already had data here)` : "") + ". Real names will show again.");
+    } catch (e) {
+      const why = e.message === "WRONG_PASSWORD" ? "wrong password" : e.message === "NOT_A_CHEATSHEET" ? "this isn't a pii-veil cheatsheet file" : e.message;
+      toast(`⚠️ Import failed: ${why}.`, true);
+    }
+  };
+
   $("saveNames").onclick = () => {
     names = $("names").value.split("\n").map((s) => s.trim()).filter(Boolean);
     save(); toast(`Saved ${names.length} name${names.length === 1 ? "" : "s"} to always hide`);
@@ -438,6 +511,7 @@
   };
 
   function render() {
+    if ($("lastBackup")) $("lastBackup").textContent = lastBackup ? `Last export: ${lastBackup}.` : "Not exported yet.";
     const rows = shield.mapping();
     $("badge").className = "badge" + (enabled ? "" : " off");
     $("badge").textContent = enabled ? `🛡 pii-veil ON${rows.length ? ` · ${rows.length} hidden` : ""}` : "pii-veil OFF";

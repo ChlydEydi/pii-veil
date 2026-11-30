@@ -28,6 +28,28 @@ If you forget, pii-veil blocks sending and asks you to refresh.
   - an **on/off switch**
 - Copying text from Claude's answer gives you the real names.
 
+## Back up your real names (cheatsheet)
+
+The list of real names and their fakes lives **only in this browser**. If you clear
+Chrome's data or move to another computer, old chats would show only fake names.
+So export a backup now and then:
+
+1. Click the 🛡 badge → **Backup (cheatsheet)**.
+2. Type a password twice (at least 8 characters) → **💾 Export cheatsheet**.
+   You get a file like `pii-veil-cheatsheet-2026-11-30.md.enc`.
+3. Keep the file somewhere safe (USB stick, your own Drive). **Without the password it
+   can't be opened**, by anyone, including us. If you forget it, the backup is lost.
+
+**Restore** on any computer: type the password → **📂 Import cheatsheet** → choose the
+file. Chats that already have data on this computer are kept as they are.
+
+**Read it without the extension**, as a simple table per chat:
+- open `tools/open-cheatsheet.html` in your browser (works offline), or
+- `python -m veil cheatsheet pii-veil-cheatsheet-2026-11-30.md.enc`
+
+The file is encrypted with AES-256-GCM; the key comes from your password (PBKDF2-SHA256,
+600,000 rounds). Everything happens on your computer.
+
 ## Try this
 
 ```
@@ -53,6 +75,6 @@ Click the badge and "What Claude saw" to prove the real names never left.
   names** (that's what Claude will see). Send it as usual; the reply shows the real names.
 - The draft card may show *Reset changes* / *Use this version* even if you didn't edit it
   (pii-veil swapped the real names in). Both are safe to click.
-- The real ↔ fake list is stored only in this browser. "Forget all hidden items" deletes it,
+- The real ↔ fake list is stored only in this browser. Export a cheatsheet to back it up. "Forget all hidden items" deletes it,
   after which old chats show fake names.
 - If claude.ai changes its page design, the extension may need an update.

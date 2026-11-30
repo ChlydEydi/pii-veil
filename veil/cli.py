@@ -4,6 +4,7 @@
   python -m veil mask  file                  show what the AI would receive
   python -m veil ask   file --backend X      real round trip (mock|anthropic|openai|ollama)
   python -m veil serve --backend X           OpenAI-compatible privacy proxy
+  python -m veil cheatsheet FILE.md.enc      decrypt a backup exported by the browser extension
 
 Options shared by ask/serve/demo:
   --terms a,b,c          extra confidential words (client names, project names)
@@ -107,6 +108,12 @@ def cmd_serve(args) -> int:
     return 0
 
 
+def cmd_cheatsheet(args) -> int:
+    from .cheatsheet import main as decrypt_main
+
+    return decrypt_main(args.file, args.out)
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="veil", description="Keep real personal data away from cloud AI.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -145,6 +152,11 @@ def main(argv=None) -> int:
     sp.add_argument("--show", action="store_true", help="log what the AI sees")
     common(sp)
     sp.set_defaults(fn=cmd_serve)
+
+    sp = sub.add_parser("cheatsheet", help="decrypt a cheatsheet backup exported by the extension")
+    sp.add_argument("file")
+    sp.add_argument("--out", help="where to write the readable .md (default: next to the file)")
+    sp.set_defaults(fn=cmd_cheatsheet)
 
     args = p.parse_args(argv)
     return args.fn(args)
