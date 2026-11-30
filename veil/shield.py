@@ -75,7 +75,7 @@ class Shield:
             return text
         lookup = {fake.lower(): real for fake, real in pairs}
         pattern = re.compile(
-            r"(?<![\w@.])(" + "|".join(re.escape(f) for f, _ in pairs) + r")(?![\w@])",
+            r"(?<!\w)(" + "|".join(re.escape(f) for f, _ in pairs) + r")(?!\w)",
             re.IGNORECASE,
         )
 

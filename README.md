@@ -102,6 +102,22 @@ answer = shield.unmask(ai_reply)      # real names are back
 shield.save("vault.bin", "password")  # optional encrypted mapping
 ```
 
+## Does it make the AI worse? (quality test)
+
+`eval/tasks.json` holds 6 everyday tasks with fictional data (a complaint, meeting notes,
+a customer table, scheduling, messy contacts, and a control task that needs a real identity).
+The test asks the AI each task twice, with and without pii-veil, and a separate AI call
+judges both answers **blind** (random A/B order):
+
+```bash
+export ANTHROPIC_API_KEY=...
+python -m veil eval --backend anthropic --out eval/report.md
+```
+
+The report shows scores, which answer won, whether any real data reached the AI,
+and every answer side by side. To run the same test by hand on claude.ai with the
+browser extension, use the test kit doc shared with the team.
+
 ## How it works
 
 | Step | What happens | Where |
@@ -150,6 +166,8 @@ veil/llm.py      mock (emulated) cloud AI, Anthropic, OpenAI-compatible
 veil/proxy.py    OpenAI-compatible privacy proxy
 veil/cli.py      demo / mask / ask / serve / cheatsheet
 veil/cheatsheet.py  decrypt a backup exported by the extension
+veil/evaluate.py blind A/B quality test (python -m veil eval)
+eval/tasks.json  the 6 test tasks
 extension/       Chrome extension for claude.ai
 extension/open-cheatsheet.html  the self-opening cheatsheet page (also opens old .md.enc backups)
 tests/           offline tests

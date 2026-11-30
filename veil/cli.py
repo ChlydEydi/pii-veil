@@ -4,7 +4,8 @@
   python -m veil mask  file                  show what the AI would receive
   python -m veil ask   file --backend X      real round trip (mock|anthropic|openai|ollama)
   python -m veil serve --backend X           OpenAI-compatible privacy proxy
-  python -m veil cheatsheet FILE.md.enc      decrypt a backup exported by the browser extension
+  python -m veil cheatsheet FILE             decrypt a backup exported by the browser extension
+  python -m veil eval --backend anthropic    blind A/B quality test (pii-veil on vs off)
 
 Options shared by ask/serve/demo:
   --terms a,b,c          extra confidential words (client names, project names)
@@ -108,6 +109,19 @@ def cmd_serve(args) -> int:
     return 0
 
 
+def cmd_eval(args) -> int:
+    from .evaluate import TASKS, report, run
+
+    backend = backend_from_name(args.backend)
+    summary = run(backend, tasks_path=args.tasks or TASKS, seed=args.seed)
+    text = report(summary, getattr(backend, "model", ""))
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.out).write_text(text, encoding="utf-8")
+    print(text.split("\n\n")[2])
+    print(f"Full report: {args.out}")
+    return 0 if summary["passed"] else 1
+
+
 def cmd_cheatsheet(args) -> int:
     from .cheatsheet import main as decrypt_main
 
@@ -152,6 +166,13 @@ def main(argv=None) -> int:
     sp.add_argument("--show", action="store_true", help="log what the AI sees")
     common(sp)
     sp.set_defaults(fn=cmd_serve)
+
+    sp = sub.add_parser("eval", help="blind A/B test: does anonymizing make the AI's answers worse?")
+    sp.add_argument("--backend", default="mock", help="mock | anthropic | openai | ollama")
+    sp.add_argument("--tasks", help="tasks file (default: eval/tasks.json)")
+    sp.add_argument("--out", default="eval/report.md")
+    sp.add_argument("--seed", type=int, help="fix the random A/B order")
+    sp.set_defaults(fn=cmd_eval)
 
     sp = sub.add_parser("cheatsheet", help="decrypt a cheatsheet backup exported by the extension")
     sp.add_argument("file")
