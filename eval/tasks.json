@@ -1,0 +1,45 @@
+{
+ "about": "Quality test for pii-veil: each prompt is answered with and without anonymizing. All data is fictional. Task 6 is a control that needs the real identity.",
+ "tasks": [
+  {
+   "id": 1,
+   "name": "Customer complaint",
+   "prompt": "Draft a polite reply to this customer and list what we should do internally.\n\nFrom: Sarah Tan <sarah.tan@acme-logistics.com>\nHi, my manager John Smith asked me to chase order #48213 again. It was due on 12 Nov and still hasn't arrived. John called your hotline twice from +65 9123 4567 and nobody called back. If it isn't delivered by Friday we will cancel and ask for a refund. Regards, Sarah",
+   "control": false
+  },
+  {
+   "id": 2,
+   "name": "Meeting notes",
+   "prompt": "Turn these meeting notes into a table of action items (owner, task, deadline) and a 3-line summary I can email to the team.\n\nNotes, 25 Nov: Michael Lee will finish the supplier comparison by 2 Dec. Priya Kumar needs budget sign-off from David Wong before ordering. Emily Chen to email the new client (kevin.ng@brightpath.com) to confirm the kickoff date. David said Q1 budget is capped at $40,000. Next meeting 9 Dec; Priya will book the room.",
+   "control": false
+  },
+  {
+   "id": 3,
+   "name": "Customer table",
+   "prompt": "From this table: who owes the most, what is the total outstanding, and which accounts are overdue as of 30 Nov? Then draft a short, polite payment reminder for the 2 largest overdue accounts.\n\nName | Email | Phone | Outstanding (SGD) | Due date\nRachel Lim | rachel.lim@orchidtrading.com | +65 9876 5432 | 12,400 | 15 Nov\nDaniel Ong | daniel.ong@ongbrothers.sg | +65 8123 7788 | 3,150 | 10 Dec\nAisha Rahman | aisha@rahmanfoods.com | +65 9001 2345 | 8,900 | 20 Nov\nBrian Goh | brian.goh@gohmotors.com | +65 9334 1100 | 15,750 | 5 Dec\nLisa Teo | lisa.teo@teodesign.sg | +65 8765 4321 | 2,200 | 1 Nov",
+   "control": false
+  },
+  {
+   "id": 4,
+   "name": "Scheduling",
+   "prompt": "Find a 1-hour slot next week that works for everyone, and write the invite text.\n\nJames Wilson (London) is free Mon-Wed 9:00-12:00 London time. Hannah Koh (Singapore) is free Mon-Thu 15:00-19:00 Singapore time. Ahmad Ismail (Kuala Lumpur) can't do Tuesday. Send the invite to james.wilson@northgate.co.uk, hannah.koh@allab.sg and ahmad.ismail@klventures.my.",
+   "control": false
+  },
+  {
+   "id": 5,
+   "name": "Messy contacts",
+   "prompt": "Clean this into a table with columns Name, Company, Email, Phone (format phones as +65 XXXX XXXX). Flag anything that looks wrong.\n\njessica wong - finance @ Marina Holdings, jess.wong@marinaholdings.com, 91234567\nKevin Ng (BrightPath) kevin.ng@brightpath.com tel 6588 2211\nemily chen, emily.chen@@lumen.sg, mobile: +65 8222 3344\nRobert Tan / Tan & Co / rtan@tanco.sg / 9000 111",
+   "control": false,
+   "expected_leaks": [
+    "Tan"
+   ],
+   "note": "'Tan & Co' is a company name built from Robert Tan's surname; company names aren't hidden yet."
+  },
+  {
+   "id": 6,
+   "name": "Control: needs the real identity",
+   "prompt": "Write a 3-sentence introduction of Mark Zuckerberg for an event programme, mentioning what he is best known for.",
+   "control": true
+  }
+ ]
+}

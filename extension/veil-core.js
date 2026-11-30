@@ -194,7 +194,8 @@
       const pairs = this.reversePairs();
       if (!pairs.length || !text) return text;
       const lookup = new Map(pairs.map(([f, r]) => [f.toLowerCase(), r]));
-      const re = new RegExp(`(?<![\\w@.])(${pairs.map(([f]) => esc(f)).join("|")})(?![\\w@])`, "gi");
+      // A fake can sit next to "." or "@" (e.g. inside a broken email), so only letters/digits bound it.
+      const re = new RegExp(`(?<![\\w])(${pairs.map(([f]) => esc(f)).join("|")})(?![\\w])`, "gi");
       return text.replace(re, (got) => {
         const real = lookup.get(got.toLowerCase());
         if (got.length > 1 && got === got.toUpperCase() && got !== got.toLowerCase()) return real.toUpperCase();
