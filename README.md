@@ -148,8 +148,11 @@ veil/shield.py   mask / unmask / encrypted vault
 veil/fakes.py    fake name, company and domain pools
 veil/llm.py      mock (emulated) cloud AI, Anthropic, OpenAI-compatible
 veil/proxy.py    OpenAI-compatible privacy proxy
-veil/cli.py      demo / mask / ask / serve
-tests/           20 offline tests
+veil/cli.py      demo / mask / ask / serve / cheatsheet
+veil/cheatsheet.py  decrypt a backup exported by the extension
+extension/       Chrome extension for claude.ai
+tools/open-cheatsheet.html  read a backup offline in any browser
+tests/           offline tests
 ```
 
 ## Contributing ideas

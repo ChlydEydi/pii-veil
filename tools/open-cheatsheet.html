@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open a pii-veil cheatsheet</title>
+<style>
+  :root { color-scheme: light dark; --ink: #18181b; --muted: #71717a; --line: #e4e4e7; --accent: #4f46e5; --bg: #fff; --soft: #fafafa; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #f4f4f5; --muted: #a1a1aa; --line: #3f3f46; --bg: #18181b; --soft: #27272a; } }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  main { max-width: 760px; margin: 40px auto; padding: 0 20px; }
+  h1 { font-size: 22px; margin: 0 0 4px; } .sub { color: var(--muted); margin: 0 0 24px; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 18px; display: grid; gap: 12px; }
+  label { font-weight: 600; font-size: 13px; } input[type=password], input[type=file] { width: 100%; box-sizing: border-box; }
+  input[type=password] { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font-size: 14px; }
+  button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; font-size: 14px; cursor: pointer; justify-self: start; }
+  button.ghost { background: transparent; color: var(--accent); }
+  .msg { font-size: 14px; } .err { color: #dc2626; }
+  #out { margin-top: 24px; } #out h2 { font-size: 17px; margin: 22px 0 4px; } #out a { color: var(--accent); word-break: break-all; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); word-break: break-word; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  td:last-child { color: var(--accent); }
+  .actions { display: flex; gap: 8px; margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Open a pii-veil cheatsheet</h1>
+  <p class="sub">Reads your encrypted backup on this computer. Nothing is uploaded: this page works offline.</p>
+  <div class="card">
+    <div><label for="file">Cheatsheet file (.md.enc)</label><input type="file" id="file" accept=".enc,.json,text/plain"></div>
+    <div><label for="pw">Password</label><input type="password" id="pw" autocomplete="current-password"></div>
+    <button id="open">Open</button>
+    <div class="msg" id="msg"></div>
+  </div>
+  <div id="out"></div>
+</main>
+<script>
+"use strict";
+// Same format as the extension: AES-256-GCM, key from the password via PBKDF2-SHA256.
+const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function decrypt(text, password) {
+  let f; try { f = JSON.parse(text); } catch { throw new Error("This is not a pii-veil cheatsheet file."); }
+  if (!f || f.format !== "pii-veil-cheatsheet") throw new Error("This is not a pii-veil cheatsheet file.");
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt: unb64(f.salt), iterations: f.iterations },
+    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  try { return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(f.iv) }, key, unb64(f.data))); }
+  catch { throw new Error("Wrong password (or the file was changed)."); }
+}
+const el = (tag, text) => { const e = document.createElement(tag); if (text != null) e.textContent = text; return e; };
+// Render the cheatsheet's own Markdown (headings, links, tables, list) without any library.
+function render(md) {
+  const out = document.getElementById("out"); out.replaceChildren();
+  const lines = md.split("<!-- pii-veil data")[0].split("\n");
+  let table = null, list = null;
+  for (const line of lines) {
+    if (line.startsWith("| ")) {
+      const cells = line.slice(2, -2).split(/(?<!\\) \| /).map((c) => c.replace(/\\\|/g, "|"));
+      if (cells.every((c) => /^-+$/.test(c.trim()))) continue;
+      if (!table) { table = el("table"); const tr = el("tr"); cells.forEach((c) => tr.append(el("th", c))); table.append(tr); out.append(table); continue; }
+      const tr = el("tr"); cells.forEach((c) => tr.append(el("td", c))); table.append(tr); continue;
+    }
+    table = null;
+    if (line.startsWith("- ")) { if (!list) { list = el("ul"); out.append(list); } list.append(el("li", line.slice(2))); continue; }
+    list = null;
+    if (line.startsWith("# ")) out.append(el("h1", line.slice(2)));
+    else if (line.startsWith("## ")) out.append(el("h2", line.slice(3)));
+    else if (/^https:\/\/claude\.ai\//.test(line)) { const a = el("a", line); a.href = line; a.target = "_blank"; a.rel = "noopener"; out.append(a); }
+    else if (line.trim()) out.append(el("p", line));
+  }
+  const actions = el("div"); actions.className = "actions";
+  const dl = el("button", "Download as readable .md"); dl.className = "ghost";
+  dl.onclick = () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" })); a.download = "pii-veil-cheatsheet.md"; a.click(); };
+  actions.append(dl); out.append(actions);
+}
+document.getElementById("open").onclick = async () => {
+  const msg = document.getElementById("msg"); msg.className = "msg"; msg.textContent = "";
+  const file = document.getElementById("file").files[0];
+  if (!file) { msg.className = "msg err"; msg.textContent = "Choose the cheatsheet file first."; return; }
+  msg.textContent = "Opening…";
+  try { render(await decrypt(await file.text(), document.getElementById("pw").value)); msg.textContent = "Opened. Keep this window private: it shows your real data."; }
+  catch (e) { msg.className = "msg err"; msg.textContent = e.message; document.getElementById("out").replaceChildren(); }
+};
+</script>
+</body>
+</html>

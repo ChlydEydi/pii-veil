@@ -332,7 +332,68 @@
   }
   function host(url) { const m = /^https?:\/\/([^/:?#]+)/i.exec(url); return m ? m[1] : url; }
 
-  const api = { Shield, detect, luhnOk };
+  // ---------------------------------------------------------------- cheatsheet (backup)
+  // The cheatsheet is a readable Markdown file: one table per chat (real -> what Claude saw),
+  // plus the same data as JSON at the end so it can be imported again.
+  // On disk it is always encrypted: AES-256-GCM, key from the password via PBKDF2-SHA256.
+  const KDF_ITER = 600000;
+  const b64 = (buf) => { let s = ""; new Uint8Array(buf).forEach((b) => (s += String.fromCharCode(b))); return btoa(s); };
+  const unb64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+  async function deriveKey(password, salt, iter) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, base,
+      { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function encryptText(plain, password) {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey(password, salt, KDF_ITER);
+    const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plain));
+    return JSON.stringify({ format: "pii-veil-cheatsheet", version: 1, cipher: "AES-256-GCM",
+      kdf: "PBKDF2-SHA256", iterations: KDF_ITER, salt: b64(salt), iv: b64(iv), data: b64(data) }, null, 1);
+  }
+  /** Throws Error("WRONG_PASSWORD") or Error("NOT_A_CHEATSHEET"). */
+  async function decryptText(fileText, password) {
+    let f;
+    try { f = JSON.parse(fileText); } catch { throw new Error("NOT_A_CHEATSHEET"); }
+    if (!f || f.format !== "pii-veil-cheatsheet") throw new Error("NOT_A_CHEATSHEET");
+    const key = await deriveKey(password, unb64(f.salt), f.iterations);
+    try {
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(f.iv) }, key, unb64(f.data));
+      return new TextDecoder().decode(plain);
+    } catch { throw new Error("WRONG_PASSWORD"); }
+  }
+
+  const cell = (s) => String(s).replace(/\|/g, "\\|").replace(/\n/g, " ");
+  /** data = {exported, chats:{id:{state,last,title}}, known, names, legacy} */
+  function buildCheatsheet(data) {
+    const lines = ["# pii-veil cheatsheet", "",
+      `Exported: ${data.exported}`, "",
+      "Keep this file private: it contains your real data. Each table shows what Claude saw instead of the real value.", ""];
+    let items = 0;
+    const section = (title, link, state) => {
+      const rows = new Shield(JSON.parse(JSON.stringify(state))).mapping();
+      if (!rows.length) return;
+      items += rows.length;
+      lines.push(`## ${title}`, "");
+      if (link) lines.push(link, "");
+      lines.push("| Real | Shown to Claude |", "| --- | --- |");
+      rows.forEach(([r, f]) => lines.push(`| ${cell(r)} | ${cell(f)} |`));
+      lines.push("");
+    };
+    Object.entries(data.chats || {}).forEach(([id, c]) =>
+      section(c.title || "Untitled chat", `https://claude.ai/chat/${id}`, c.state));
+    if (data.legacy) section("Older chats (before version 0.2)", "", data.legacy);
+    if ((data.names || []).length) lines.push("## Always hide list", "", ...data.names.map((n) => `- ${n}`), "");
+    lines.push("<!-- pii-veil data: used by Import. Do not edit. -->", "```json", JSON.stringify(data), "```", "");
+    return { markdown: lines.join("\n"), items };
+  }
+  function parseCheatsheet(markdown) {
+    const m = /```json\n([\s\S]*?)\n```\s*$/.exec(markdown);
+    if (!m) throw new Error("NOT_A_CHEATSHEET");
+    return JSON.parse(m[1]);
+  }
+
+  const api = { Shield, detect, luhnOk, encryptText, decryptText, buildCheatsheet, parseCheatsheet };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PiiVeil = api;
 })(typeof self !== "undefined" ? self : this);
