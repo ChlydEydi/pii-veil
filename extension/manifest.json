@@ -1,14 +1,31 @@
 {
   "manifest_version": 3,
   "name": "pii-veil for Claude",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Hides real names, emails, phone numbers and IDs from Claude with realistic fakes, and shows you the real ones in the answer.",
-  "permissions": ["storage"],
+  "permissions": [
+    "storage"
+  ],
   "content_scripts": [
     {
-      "matches": ["https://claude.ai/*"],
-      "js": ["veil-core.js", "content.js"],
+      "matches": [
+        "https://claude.ai/*"
+      ],
+      "js": [
+        "veil-core.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "open-cheatsheet.html"
+      ],
+      "matches": [
+        "https://claude.ai/*"
+      ]
     }
   ]
 }

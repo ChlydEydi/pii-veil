@@ -348,13 +348,27 @@
     const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
     const key = await deriveKey(password, salt, KDF_ITER);
     const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(plain));
-    return JSON.stringify({ format: "pii-veil-cheatsheet", version: 1, cipher: "AES-256-GCM",
+    return JSON.stringify({ format: "pii-veil-cheatsheet", version: 1, created: new Date().toLocaleString(), cipher: "AES-256-GCM",
       kdf: "PBKDF2-SHA256", iterations: KDF_ITER, salt: b64(salt), iv: b64(iv), data: b64(data) }, null, 1);
+  }
+  // A self-opening cheatsheet is open-cheatsheet.html with the encrypted JSON inside.
+  const SLOT = '<script type="application/json" id="cheatsheet"></script>';
+  function extractEncrypted(text) {
+    const t = String(text).trim();
+    if (!t.startsWith("<")) return t;
+    const m = /<script type="application\/json" id="cheatsheet">([\s\S]*?)<\/script>/.exec(t);
+    return m ? m[1].trim() : "";
+  }
+  /** Put the encrypted JSON into the opener page, so one .html file is the whole backup. */
+  function makeSelfOpening(templateHtml, encryptedJson) {
+    if (!templateHtml.includes(SLOT)) throw new Error("TEMPLATE_BROKEN");
+    const safe = encryptedJson.replace(/</g, "\\u003c"); // can't end the <script> early
+    return templateHtml.replace(SLOT, () => SLOT.replace("></script>", ">" + safe + "</script>"));
   }
   /** Throws Error("WRONG_PASSWORD") or Error("NOT_A_CHEATSHEET"). */
   async function decryptText(fileText, password) {
     let f;
-    try { f = JSON.parse(fileText); } catch { throw new Error("NOT_A_CHEATSHEET"); }
+    try { f = JSON.parse(extractEncrypted(fileText)); } catch { throw new Error("NOT_A_CHEATSHEET"); }
     if (!f || f.format !== "pii-veil-cheatsheet") throw new Error("NOT_A_CHEATSHEET");
     const key = await deriveKey(password, unb64(f.salt), f.iterations);
     try {
@@ -393,7 +407,7 @@
     return JSON.parse(m[1]);
   }
 
-  const api = { Shield, detect, luhnOk, encryptText, decryptText, buildCheatsheet, parseCheatsheet };
+  const api = { Shield, detect, luhnOk, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PiiVeil = api;
 })(typeof self !== "undefined" ? self : this);

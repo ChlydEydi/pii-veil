@@ -21,7 +21,7 @@ If you forget, pii-veil blocks sending and asks you to refresh.
 
 - Type or paste your message and press **Enter** or **Send** as usual.
   A short note says how many items were hidden.
-- Click the **🛡 badge** to see:
+- Click the **🛡 badge**. The **Protection** tab shows:
   - **What Claude saw**: the exact masked text that was sent
   - **Hidden in this chat**: each real value → its fake. Click **✕** to forget one item
   - **Always hide**: names the built-in list doesn't know (one per line)
@@ -34,20 +34,23 @@ The list of real names and their fakes lives **only in this browser**. If you cl
 Chrome's data or move to another computer, old chats would show only fake names.
 So export a backup now and then:
 
-1. Click the 🛡 badge → **Backup (cheatsheet)**.
-2. Type a password twice (at least 8 characters) → **💾 Export cheatsheet**.
-   You get a file like `pii-veil-cheatsheet-2026-11-30.md.enc`.
-3. Keep the file somewhere safe (USB stick, your own Drive). **Without the password it
-   can't be opened**, by anyone, including us. If you forget it, the backup is lost.
+1. Click the 🛡 badge → **Backup** tab.
+2. Type a password twice (at least 8 characters; click 👁 to see what you typed)
+   → **💾 Export cheatsheet**. You get **one file**, like `pii-veil-cheatsheet-2026-11-30.html`.
+3. Keep it somewhere safe (USB stick, your own Drive). **Without the password it can't be
+   opened**, by anyone, including us. If you forget it, the backup is lost.
 
-**Restore** on any computer: type the password → **📂 Import cheatsheet** → choose the
-file. Chats that already have data on this computer are kept as they are.
+**See your real names any time:** double-click the file, type the password. It opens in your
+browser, works offline and uploads nothing.
 
-**Read it without the extension**, as a simple table per chat:
-- open `tools/open-cheatsheet.html` in your browser (works offline), or
-- `python -m veil cheatsheet pii-veil-cheatsheet-2026-11-30.md.enc`
+**Restore on another computer:** Backup tab → type the password → **📂 Import cheatsheet**
+→ choose the file. Chats that already have data on that computer are kept as they are.
 
-The file is encrypted with AES-256-GCM; the key comes from your password (PBKDF2-SHA256,
+Also possible: `python -m veil cheatsheet pii-veil-cheatsheet-2026-11-30.html`
+writes the readable `.md` next to it. (Backups from version 0.3.0, `.md.enc`, still work:
+open them with `extension/open-cheatsheet.html` or the Python command.)
+
+The data is encrypted with AES-256-GCM; the key comes from your password (PBKDF2-SHA256,
 600,000 rounds). Everything happens on your computer.
 
 ## Try this

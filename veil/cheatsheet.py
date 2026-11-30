@@ -3,7 +3,7 @@
 The extension exports an encrypted file (AES-256-GCM, key from your password
 via PBKDF2-SHA256). This decrypts it back to the readable Markdown cheatsheet:
 
-    python -m veil cheatsheet pii-veil-cheatsheet-2026-11-30.md.enc
+    python -m veil cheatsheet pii-veil-cheatsheet-2026-11-30.html
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ import base64
 import getpass
 import hashlib
 import json
+import re
 from pathlib import Path
 
 
@@ -18,9 +19,17 @@ class WrongPassword(Exception):
     pass
 
 
+def _extract(file_text: str) -> str:
+    t = file_text.strip()
+    if not t.startswith("<"):
+        return t
+    m = re.search(r'<script type="application/json" id="cheatsheet">(.*?)</script>', t, re.S)
+    return m.group(1).strip().replace("\\u003c", "<") if m else ""
+
+
 def decrypt(file_text: str, password: str) -> str:
     try:
-        f = json.loads(file_text)
+        f = json.loads(_extract(file_text))
     except ValueError:
         raise ValueError("This is not a pii-veil cheatsheet file.") from None
     if not isinstance(f, dict) or f.get("format") != "pii-veil-cheatsheet":
@@ -44,7 +53,8 @@ def main(path: str, out: str | None = None, password: str | None = None) -> int:
     except (WrongPassword, ValueError) as exc:
         print(exc)
         return 1
-    target = Path(out) if out else Path(path.removesuffix(".enc") if path.endswith(".enc") else path + ".md")
+    p = Path(path)
+    target = Path(out) if out else p.with_name(p.name.removesuffix(".enc").removesuffix(".html") + ("" if p.name.endswith(".md.enc") else ".md"))
     target.write_text(md, encoding="utf-8")
     print(f"Decrypted to {target}  (keep it private: it contains your real data)")
     return 0
