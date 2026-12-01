@@ -1,0 +1,121 @@
+/* pii-veil background worker: talks to a local AI (Ollama) on this computer.
+ *
+ * The page asks: "which words in this message are personal or confidential?"
+ * The local model only LISTS them; the extension's own code does the hiding.
+ * Requests go to 127.0.0.1 / localhost only, never to the internet.
+ */
+"use strict";
+
+const PROMPT = `You find personal and confidential information in a message.
+List every:
+- person name (also lower-case names, nicknames and usernames)
+- company or organisation name
+- street address
+- account number, ID number or customer number
+Copy each item exactly as it is written in the message. Do not list common words, dates, money amounts, job titles or product names.
+Reply ONLY with JSON in this shape: {"entities":[{"text":"...","kind":"PERSON"}]}
+kind is one of PERSON, ORG, ADDRESS, ID. If there is nothing, reply {"entities":[]}.`;
+
+const KINDS = new Set(["PERSON", "ORG", "ADDRESS", "ID"]);
+const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):\d+\/?$/;
+
+// Split long messages so a small model reads each part properly.
+function chunks(text, size = 2500) {
+  if (text.length <= size) return [text];
+  const out = [];
+  let cur = "";
+  for (const para of text.split(/(\n\s*\n)/)) {
+    if ((cur + para).length > size && cur) { out.push(cur); cur = ""; }
+    if (para.length > size) { for (let i = 0; i < para.length; i += size) out.push(para.slice(i, i + size)); }
+    else cur += para;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+
+async function call(url, path, body, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url.replace(/\/$/, "") + path, {
+      method: body ? "POST" : "GET",
+      headers: body ? { "Content-Type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => "")).slice(0, 200);
+      const err = new Error(`HTTP ${res.status}${detail ? ": " + detail : ""}`);
+      err.status = res.status;
+      throw err;
+    }
+    return await res.json();
+  } catch (e) {
+    if (e.name === "AbortError") { const err = new Error("TIMEOUT"); err.status = "timeout"; throw err; }
+    if (!e.status) e.status = "offline";
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function status(url) {
+  if (!LOCAL.test(url)) return { ok: false, status: "not-local", error: "Only a local address (127.0.0.1 or localhost) is allowed." };
+  try {
+    const tags = await call(url, "/api/tags", null, 5000);
+    return { ok: true, models: (tags.models || []).map((m) => m.name) };
+  } catch (e) {
+    return { ok: false, status: e.status, error: e.message };
+  }
+}
+
+async function detect(url, model, text) {
+  if (!LOCAL.test(url)) return { ok: false, status: "not-local", error: "Only a local address is allowed." };
+  const found = [];
+  try {
+    for (const part of chunks(text)) {
+      const res = await call(url, "/api/chat", {
+        model, stream: false, format: "json", options: { temperature: 0 },
+        messages: [{ role: "system", content: PROMPT }, { role: "user", content: part }],
+      }, 90000);
+      let items = [];
+      try { items = JSON.parse(res.message.content).entities || []; } catch { items = []; }
+      for (const it of items) {
+        const t = String((it && it.text) || "").trim();
+        const kind = String((it && it.kind) || "PERSON").toUpperCase();
+        if (t.length >= 2 && part.toLowerCase().includes(t.toLowerCase())) found.push({ text: t, kind: KINDS.has(kind) ? kind : "ORG" });
+      }
+    }
+    return { ok: true, entities: found };
+  } catch (e) {
+    return { ok: false, status: e.status, error: e.message };
+  }
+}
+
+// Ollama rejects requests from browser extensions unless OLLAMA_ORIGINS is set.
+// Our own requests to the local AI don't need an Origin header, so drop it for them
+// (only requests from this extension's worker, tabId -1, to the local Ollama port).
+async function allowLocalAI() {
+  try {
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [1],
+      addRules: [{
+        id: 1, priority: 1,
+        action: { type: "modifyHeaders", requestHeaders: [{ header: "origin", operation: "remove" }] },
+        condition: { regexFilter: "^http://(127\\.0\\.0\\.1|localhost):11434/", tabIds: [-1], resourceTypes: ["xmlhttprequest", "other"] },
+      }],
+    });
+  } catch (e) {
+    console.warn("[pii-veil] couldn't set the local AI header rule", e);
+  }
+}
+
+if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage) {
+  if (chrome.declarativeNetRequest) allowLocalAI();
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg && msg.type === "llm-status") { status(msg.url).then(reply); return true; }
+    if (msg && msg.type === "llm-detect") { detect(msg.url, msg.model, msg.text).then(reply); return true; }
+    return false;
+  });
+}
+if (typeof module !== "undefined") module.exports = { chunks, status, detect, PROMPT };

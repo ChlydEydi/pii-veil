@@ -32,6 +32,25 @@ If you forget, pii-veil blocks sending and asks you to refresh.
   It changes only what you see on your screen.
 - Copying text from Claude's answer gives you the real names.
 
+## Local AI: find more names (optional)
+
+The built-in rules catch emails, phone numbers, IDs and common first names. A small AI
+model **on your own computer** can also find unusual names, company names, addresses and
+account numbers. Your message never leaves your computer for this check.
+
+1. Install **Ollama** from ollama.com/download and open it.
+2. In Command Prompt: `ollama pull qwen2.5:3b` (about 2 GB, once).
+3. pii-veil panel → **Local AI** tab → **Test connection** → turn the switch on.
+
+Each message then takes a few seconds longer. If the local AI is on but not running,
+**the message is not sent** (it stays in the box) and pii-veil tells you why; turn the
+switch off to use the built-in rules only. Names it finds are remembered for the rest of
+that chat, also with the local AI off.
+
+If **Test connection** says Ollama blocked pii-veil, run
+`setx OLLAMA_ORIGINS "chrome-extension://*"`, quit Ollama from its tray icon and open it
+again. (Normally not needed: pii-veil handles this itself.)
+
 ## Back up your real names (cheatsheet)
 
 The list of real names and their fakes lives **only in this browser**. If you clear
@@ -70,7 +89,8 @@ Click the badge and "What Claude saw" to prove the real names never left.
 ## Limits (prototype)
 
 - **Plain text only.** Images and files are sent as they are; pii-veil shows a warning.
-- Unusual names (e.g. "chlyde iza") need to be added to **Always hide**.
+- Without the local AI, unusual names (e.g. "chlyde iza") and company names need to be
+  added to **Always hide**.
 - Claude's **draft cards** (e.g. email drafts with *Send via Gmail*) show real names.
   Claude's **Artifacts** panel may still show fake names.
 - If you **edit an earlier message**, its edit box shows the fake names (on purpose).

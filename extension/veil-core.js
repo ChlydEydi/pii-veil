@@ -77,7 +77,7 @@
   const PHONE_RE = /(?<![\w+])(?:\+\d{1,3}[\s-]?)?(?:\(\d{1,4}\)[\s-]?)?\d{3,4}[\s-]?\d{3,4}(?:[\s-]?\d{2,4})?(?!\w)/g;
   const HONORIFIC_RE = /\b(?:Mr|Mrs|Ms|Miss|Mdm|Dr|Prof|Sir|Madam)\.?\s+([A-Z][a-z]+(?:-[A-Z][a-z]+)?(?:\s+[A-Z][a-z]+(?:-[A-Z][a-z]+)?)?)/g;
   const WORD_RE = /\b[A-Za-z][A-Za-z'-]*\b/g;
-  const PRIORITY = { EMAIL: 0, URL: 1, NRIC: 2, CARD: 3, IP: 4, PHONE: 5, PERSON: 6, CUSTOM: 7 };
+  const PRIORITY = { EMAIL: 0, URL: 1, NRIC: 2, CARD: 3, IP: 4, PHONE: 5, ID: 6, ADDRESS: 7, PERSON: 8, CUSTOM: 9 };
 
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const onlySpaces = (s) => /^ *$/.test(s);
@@ -100,6 +100,15 @@
 
     for (const name of opts.names || []) {
       if (name.trim()) all(new RegExp(`(?<!\\w)${esc(name.trim())}(?!\\w)`, "gi"), (m) => push(m.index, m.index + m[0].length, "PERSON"));
+    }
+    // Found by the local AI: people (grown to the full name if it only gave half) and other items.
+    for (const it of opts.found || []) {
+      const t = String(it.text || "").trim();
+      if (t.length < 2 || (!t.includes(" ") && COMMON_WORDS.has(t.toLowerCase()))) continue;
+      all(new RegExp(`(?<!\\w)${esc(t)}(?!\\w)`, "gi"), (m) => {
+        if (it.kind === "PERSON") { const [a, b] = extendName(text, m.index, m.index + m[0].length); push(a, b, "PERSON"); }
+        else push(m.index, m.index + m[0].length, it.kind === "ADDRESS" ? "ADDRESS" : it.kind === "ID" ? "ID" : "CUSTOM");
+      });
     }
     for (const [known, kind] of Object.entries(opts.known || {})) {
       all(new RegExp(`(?<![\\w@.])${esc(known)}(?![\\w@])`, "gi"), (m) => push(m.index, m.index + m[0].length, kind));
@@ -130,6 +139,19 @@
       push(m.index, end, "PERSON");
     });
     return resolveOverlaps(found);
+  }
+
+  // Small models often return half a name ("chlyde" of "chlyde iza"): take one
+  // neighbouring word on each side too, unless it's an ordinary word.
+  function extendName(text, start, end) {
+    const words = []; WORD_RE.lastIndex = 0; let m;
+    while ((m = WORD_RE.exec(text))) words.push(m);
+    const nameLike = (w) => /^[A-Za-z]{2,}$/.test(w) && !COMMON_WORDS.has(w.toLowerCase());
+    const after = words.find((w) => w.index >= end);
+    if (after && onlySpaces(text.slice(end, after.index)) && nameLike(after[0])) end = after.index + after[0].length;
+    const before = [...words].reverse().find((w) => w.index + w[0].length <= start);
+    if (before && onlySpaces(text.slice(before.index + before[0].length, start)) && nameLike(before[0])) start = before.index;
+    return [start, end];
   }
 
   function resolveOverlaps(list) {
@@ -166,8 +188,9 @@
     }
     toJSON() { return { secret: this.secret, tables: this.tables, originals: this.originals, known: this.known }; }
 
-    /** Mask text. names = user's "Always hide" list. Returns {text, entities}. */
-    mask(text, names) {
+    /** Mask text. names = user's "Always hide" list; found = items the local AI found
+     *  ([{text, kind: PERSON|ORG|ADDRESS|ID}]). Returns {text, entities}. */
+    mask(text, names, found) {
       // Never mask our own fakes again (e.g. when you edit a message that already holds them)
       const fakes = new Set(Object.values(this.tables).flatMap((t) => Object.values(t).map((v) => v.toLowerCase())));
       const isFake = (e) => {
@@ -175,7 +198,7 @@
         if (fakes.has(low)) return true;
         return e.kind === "PERSON" && low.split(/\s+/).every((w) => fakes.has(w));
       };
-      const entities = detect(text, { names: names || [], known: this.known }).filter((e) => !isFake(e));
+      const entities = detect(text, { names: names || [], known: this.known, found: found || [] }).filter((e) => !isFake(e));
       for (const e of entities) if (worthRemembering(e)) this.known[e.text.toLowerCase()] = e.kind;
       this.forbid = text.toLowerCase();
       let out = "", pos = 0;
@@ -266,6 +289,8 @@
         case "NRIC": return this.value(t, (r) => t[0] + Array.from({ length: 7 }, r.digit).join("") + String.fromCharCode(65 + r.int(0, 25)));
         case "CARD": return this.value(t, (r) => fakeCard(t, r));
         case "IP": return this.value(t, (r) => `203.0.113.${r.int(1, 254)}`);
+        case "ADDRESS": return this.value(t, (r) => `${r.int(2, 240)} ${r.pick(FAKE_LAST)} ${r.pick(["Road", "Street", "Avenue", "Lane", "Drive"])}`);
+        case "ID": return this.value(t, (r) => t.replace(/[0-9]/g, () => r.digit()).replace(/[A-Z]/g, () => String.fromCharCode(65 + r.int(0, 25))));
         case "URL": return this.value(t, (r) => `https://${this.fakeDomain(host(t))}/p/` + Array.from({ length: 8 }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[r.int(0, 35)]).join(""));
         default: return this.value(t, (r) => r.pick(FAKE_COMPANIES) + (r.next() < 0.3 ? ` ${r.int(2, 99)}` : ""));
       }
