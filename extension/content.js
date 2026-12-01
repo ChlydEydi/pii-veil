@@ -19,12 +19,13 @@
   let legacy = null;          // list from version 0.1 (one list for all chats)
   let currentKey = null;
   let lastBackup = "";        // when the cheatsheet was last exported
+  let llm = { on: false, url: "http://127.0.0.1:11434", model: "qwen2.5:3b" }; // local AI (Ollama)
   let chatTitle = "";         // real title of the current chat (for the cheatsheet)
   const cache = new Map();    // chatId -> Shield, for sidebar titles
 
   // ------------------------------------------------------------ storage
   const store = chrome.storage.local;
-  const ready = store.get(["veilChats", "veilKnown", "veilLegacy", "veilState", "veilNames", "veilEnabled", "veilLastBackup"]).then((d) => {
+  const ready = store.get(["veilChats", "veilKnown", "veilLegacy", "veilState", "veilNames", "veilEnabled", "veilLastBackup", "veilLlm"]).then((d) => {
     chats = d.veilChats || {};
     known = d.veilKnown || {};
     legacy = d.veilLegacy || d.veilState || null;       // migrate the old single list
@@ -32,6 +33,7 @@
     names = d.veilNames || [];
     enabled = d.veilEnabled !== false;
     lastBackup = d.veilLastBackup || "";
+    llm = Object.assign(llm, d.veilLlm || {});
     loaded = true;
     switchChat(true);
   });
@@ -47,7 +49,7 @@
     }
     if (!alive()) return;
     try {
-      store.set({ veilChats: chats, veilKnown: known, veilNames: names, veilEnabled: enabled }).catch((e) => LOG("save failed", e));
+      store.set({ veilChats: chats, veilKnown: known, veilNames: names, veilEnabled: enabled, veilLlm: llm }).catch((e) => LOG("save failed", e));
     } catch (e) { LOG("save failed", e); }
   }
 
@@ -82,9 +84,9 @@
   }
 
   // mask with this chat's fakes, but detect names found in ANY chat
-  function maskText(text) {
+  function maskText(text, found) {
     shield.known = Object.assign({}, known, shield.known);
-    const res = shield.mask(text, names);
+    const res = shield.mask(text, names, found);
     Object.assign(known, shield.known);
     return res;
   }
@@ -132,6 +134,24 @@
 
   function stop(e) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
 
+  // Ask the local AI (via the background worker) what to hide. {ok, entities} or {ok:false, status, error}
+  function askLocalAI(text) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ type: "llm-detect", url: llm.url, model: llm.model, text }, (res) =>
+          resolve(res || { ok: false, status: "offline", error: (chrome.runtime.lastError || {}).message || "no answer" }));
+      } catch (e) { resolve({ ok: false, status: "offline", error: e.message }); }
+    });
+  }
+  function localAIProblem(res) {
+    const keep = " Your message is still in the box.";
+    if (res.status === 403) return "⚠️ Not sent: Ollama blocked pii-veil. Open the pii-veil panel → Local AI tab for the one-time fix." + keep;
+    if (res.status === 404) return `⚠️ Not sent: the model "${llm.model}" isn't installed. In Command Prompt run: ollama pull ${llm.model}` + keep;
+    if (res.status === "timeout") return "⚠️ Not sent: the local AI took too long. Try again, or turn off Local AI in the panel." + keep;
+    if (res.status === "offline") return "⚠️ Not sent: the local AI isn't running. Open the Ollama app, or turn off Local AI in the panel to use the built-in rules only." + keep;
+    return `⚠️ Not sent: local AI error (${res.error}).` + keep;
+  }
+
   let busy = false;
   async function protectAndSend(c) {
     if (busy) return;
@@ -139,7 +159,15 @@
     try {
       if (!loaded) await ready;
       const original = composerText(c);
-      const { text: masked, entities } = maskText(original);
+      let found = [];
+      if (llm.on) {
+        toast("🔎 Local AI is checking your message…", false, 0);
+        const res = await askLocalAI(original);
+        if (!res.ok) { toast(localAIProblem(res), true); LOG("local AI", res); return; }
+        if (composerText(composer() || c) !== original) { toast("Your message changed while it was being checked. Press Enter again.", true); return; }
+        found = res.entities;
+      }
+      const { text: masked, entities } = maskText(original, found);
       save();
       if (entities.length) {
         await replaceComposer(c, masked);
@@ -347,7 +375,14 @@
       let n = 0;
       for (const el of fieldsNear(btn)) {
         const v = fieldValue(el);
-        const { text: m, entities } = maskText(v);
+        let found = [];
+        if (llm.on && v.trim()) {
+          toast("🔎 Local AI is checking…", false, 0);
+          const res = await askLocalAI(v);
+          if (!res.ok) { toast(localAIProblem(res), true); return; }
+          found = res.entities;
+        }
+        const { text: m, entities } = maskText(v, found);
         if (entities.length && m !== v) { await setField(el, m); n += entities.length; if (!copiesToBox) lastSent = m; }
       }
       save(); render();
@@ -366,7 +401,7 @@
     if (!btn || isComposerBtn(btn) || btn.closest("#pii-veil-root")) return;
     const label = (btn.innerText || btn.getAttribute("aria-label") || "").trim();
     if (!SAVE_LABEL.test(label)) return;
-    const risky = fieldsNear(btn).some((el) => maskText(fieldValue(el)).text !== fieldValue(el));
+    const risky = fieldsNear(btn).some((el) => llm.on ? fieldValue(el).trim() : maskText(fieldValue(el)).text !== fieldValue(el));
     if (!risky) return;
     stop(e);
     protectFieldsThenClick(btn);
@@ -377,7 +412,7 @@
     const el = e.target;
     if (!el || el === composer() || (composer() && composer().contains(el))) return;
     if (!(el.tagName === "TEXTAREA" || el.isContentEditable) || (el.getAttribute("aria-label") || "").startsWith("Draft")) return;
-    if (maskText(fieldValue(el)).text === fieldValue(el)) return;
+    if (!llm.on && maskText(fieldValue(el)).text === fieldValue(el)) return;
     let box = el.parentElement, btn = null;
     for (let i = 0; i < 7 && box && !btn; i++, box = box.parentElement)
       btn = [...box.querySelectorAll("button")].find((b) => SAVE_LABEL.test((b.innerText || b.getAttribute("aria-label") || "").trim()));
@@ -441,6 +476,11 @@
     .pw { position: relative; } .pw input { padding-right: 34px !important; }
     .eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: none; background: none; padding: 4px; color: #71717a; line-height: 0; }
     .eye:hover { color: #3730a3; } .eye .slash { display: none; } .eye.on .slash { display: inline; }
+    input.field { width: 100%; border: 1px solid #d4d4d8; border-radius: 8px; padding: 6px 8px; font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
+    .fix { margin-top: 8px; padding: 8px 10px; border: 1px solid #fcd34d; background: #fffbeb; border-radius: 8px; font-size: 12px; color: #78350f; }
+    .fix pre { margin: 6px 0; padding: 6px; background: #fff; border-radius: 6px; font-size: 11px; white-space: pre-wrap; }
+    ol.steps { padding-left: 18px; margin: 4px 0 0; } ol.steps li { margin: 2px 0; }
+    code { font: 11px ui-monospace, Consolas, monospace; background: #f4f4f5; padding: 1px 4px; border-radius: 4px; }
     input[type=password], input.shown { width: 100%; border: 1px solid #d4d4d8; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
     textarea { width: 100%; min-height: 60px; border: 1px solid #d4d4d8; border-radius: 8px; padding: 6px; font-size: 12px; resize: vertical; }
     button { border: 1px solid #d4d4d8; background: #fff; border-radius: 8px; padding: 5px 10px; font-size: 12px; cursor: pointer; }
@@ -459,6 +499,7 @@
     <div class="row"><h3>🛡 pii-veil</h3><button class="switch" id="toggle" title="Turn protection on/off"></button></div>
     <div class="tabs" role="tablist">
       <button class="tab active" role="tab" data-tab="protect">Protection</button>
+      <button class="tab" role="tab" data-tab="ai">Local AI</button>
       <button class="tab" role="tab" data-tab="backup">Backup</button>
     </div>
     <section id="tab-protect">
@@ -474,6 +515,24 @@
       <textarea id="names" placeholder="e.g.&#10;Jane Doe&#10;Acme Logistics"></textarea>
       <div class="row" style="margin-top:6px"><button class="primary" id="saveNames">Save list</button>
         <button class="danger" id="clear">Forget all in this chat</button></div>
+    </section>
+    <section id="tab-ai" hidden>
+      <p class="sub">A small AI model on <b>your own computer</b> reads each message before it's sent and finds names, companies, addresses and ID numbers the built-in rules miss. Nothing leaves your computer.</p>
+      <div class="row viewrow"><div><b>🤖 Use local AI to find more</b><br><span class="sub">Each message takes a few seconds longer.</span></div>
+        <button class="switch" id="aiToggle" title="Use the local AI"></button></div>
+      <h4>Model</h4>
+      <input type="text" id="aiModel" class="field" spellcheck="false">
+      <h4>Address</h4>
+      <input type="text" id="aiUrl" class="field" spellcheck="false">
+      <div class="row" style="margin-top:8px"><button id="aiTest">Test connection</button><button id="aiSave">Save</button></div>
+      <p class="sub" id="aiStatus" style="margin-top:8px"></p>
+      <div id="aiFix" class="fix" hidden><b>One-time fix:</b> Ollama only accepts requests from apps it trusts.
+        In Command Prompt run:<pre>setx OLLAMA_ORIGINS "chrome-extension://*"</pre>
+        then quit Ollama (right-click its icon near the clock → Quit) and open it again.</div>
+      <h4>First-time setup</h4>
+      <ol class="sub steps"><li>Install Ollama from <b>ollama.com/download</b> and open it.</li>
+        <li>In Command Prompt run <code>ollama pull qwen2.5:3b</code> (about 2 GB, once).</li>
+        <li>Click <b>Test connection</b>, then turn the switch on.</li></ol>
     </section>
     <section id="tab-backup" hidden>
       <p class="sub">Your real ↔ fake lists live only in this browser. Export an encrypted cheatsheet so you can restore the real names on another computer. <span id="lastBackup"></span></p>
@@ -499,6 +558,7 @@
     ui.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === t));
     $("tab-protect").hidden = t.dataset.tab !== "protect";
     $("tab-backup").hidden = t.dataset.tab !== "backup";
+    $("tab-ai").hidden = t.dataset.tab !== "ai";
   }));
   ui.querySelectorAll(".eye").forEach((b) => (b.onclick = () => {
     const input = $(b.dataset.for), show = input.type === "password";
@@ -512,6 +572,42 @@
   }) || ui.querySelectorAll(".eye").forEach((b) => b.classList.remove("on"));
 
   $("viewToggle").onclick = () => { if (enabled) showClaudeView(!claudeView); };
+
+  // ---- local AI tab
+  function aiStatus(msg, fix) { $("aiStatus").textContent = msg; $("aiFix").hidden = !fix; }
+  async function testLocalAI() {
+    llm.url = $("aiUrl").value.trim() || llm.url;
+    llm.model = $("aiModel").value.trim() || llm.model;
+    aiStatus("Checking…");
+    const res = await new Promise((resolve) => {
+      try { chrome.runtime.sendMessage({ type: "llm-status", url: llm.url }, (r) => resolve(r || { ok: false, status: "offline" })); }
+      catch (e) { resolve({ ok: false, status: "offline", error: e.message }); }
+    });
+    if (!res.ok) {
+      if (res.status === 403) aiStatus("⚠️ Ollama is running but blocked pii-veil.", true);
+      else if (res.status === "not-local") aiStatus("⚠️ " + res.error);
+      else aiStatus("⚠️ Can't reach the local AI. Is the Ollama app open? (see setup below)");
+      return false;
+    }
+    const has = res.models.some((m) => m === llm.model || m === llm.model + ":latest");
+    if (!has) {
+      aiStatus(`⚠️ Ollama is running, but "${llm.model}" isn't installed. In Command Prompt run: ollama pull ${llm.model}` +
+        (res.models.length ? ` (installed: ${res.models.join(", ")})` : ""));
+      return false;
+    }
+    aiStatus(`✅ Connected. "${llm.model}" is ready.`);
+    return true;
+  }
+  $("aiTest").onclick = testLocalAI;
+  $("aiSave").onclick = () => {
+    llm.url = $("aiUrl").value.trim() || llm.url; llm.model = $("aiModel").value.trim() || llm.model;
+    save(); render(); toast("Saved local AI settings");
+  };
+  $("aiToggle").onclick = async () => {
+    if (llm.on) { llm.on = false; save(); render(); return toast("Local AI is off: built-in rules only"); }
+    if (await testLocalAI()) { llm.on = true; save(); render(); toast("🤖 Local AI is on: it checks each message before it's sent"); }
+    else toast("Local AI couldn't be turned on: see the Local AI tab.", true);
+  };
   $("bannerBack").onclick = () => showClaudeView(false);
 
   $("badge").onclick = () => { $("panel").classList.toggle("open"); render(); };
@@ -588,6 +684,11 @@
   };
 
   function render() {
+    if ($("aiToggle")) {
+      $("aiToggle").className = "switch" + (llm.on ? " on" : "");
+      if (ui.activeElement !== $("aiModel")) $("aiModel").value = llm.model;
+      if (ui.activeElement !== $("aiUrl")) $("aiUrl").value = llm.url;
+    }
     if ($("viewToggle")) {
       $("viewToggle").className = "switch" + (claudeView ? " on" : "");
       $("viewToggle").disabled = !enabled;
@@ -618,12 +719,12 @@
   const escHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
   let toastTimer;
-  function toast(msg, warn) {
+  function toast(msg, warn, ms) {
     const t = $("toast");
     t.textContent = msg;
     t.className = "toast show" + (warn ? " warn" : "");
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (t.className = "toast"), warn ? 6000 : 3000);
+    if (ms !== 0) toastTimer = setTimeout(() => (t.className = "toast"), ms || (warn ? 6000 : 3000));
   }
 
   render();
