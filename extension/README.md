@@ -26,6 +26,10 @@ If you forget, pii-veil blocks sending and asks you to refresh.
   - **Hidden in this chat**: each real value → its fake. Click **✕** to forget one item
   - **Always hide**: names the built-in list doesn't know (one per line)
   - an **on/off switch**
+- **👁 Show the chat as Claude sees it** (Protection tab): flips the whole page (your
+  messages, Claude's answers, the title, the sidebar and draft cards) to exactly what Claude
+  received. A yellow banner shows while it's on; click **Back to real names** to return.
+  It changes only what you see on your screen.
 - Copying text from Claude's answer gives you the real names.
 
 ## Back up your real names (cheatsheet)

@@ -247,14 +247,36 @@
     while (walker.nextNode()) texts.push(walker.currentNode);
     texts.forEach(unmaskText);
   }
+  // "Claude's view": show the page exactly as Claude has it. Every time we put real
+  // values into a piece of text we remember the text that was there (Claude's version),
+  // so the view can put it back word for word, including anything pii-veil didn't hide.
+  let claudeView = false;
+  const swapped = new Map(); // text node or text box -> { fake, real }
+  let fakeTitle = "";
+  function showClaudeView(on) {
+    claudeView = on;
+    if (on) {
+      for (const [node, rec] of swapped) {
+        if (!node.isConnected) { swapped.delete(node); continue; }
+        if (node.nodeType === Node.TEXT_NODE) { if (node.nodeValue === rec.real) node.nodeValue = rec.fake; }
+        else if (node.value === rec.real) setBoxValue(node, rec.fake);
+      }
+      if (fakeTitle) document.title = fakeTitle;
+    } else {
+      scheduleUnmask(document.body);
+    }
+    render();
+  }
+
   function unmaskText(t) {
+    if (claudeView) return; // leave Claude's text as it is
     if (!t.nodeValue || t.nodeValue.length < 2 || skip(t.parentElement)) return;
     const link = t.parentElement.closest('a[href*="/chat/"]');
     const id = link && (link.getAttribute("href").match(/\/chat\/([0-9a-f-]{8,})/i) || [])[1];
     const sh = id ? shieldForChat(id) : shield;
     if (!sh) return;
     const real = sh.unmask(t.nodeValue);
-    if (real !== t.nodeValue) t.nodeValue = real;
+    if (real !== t.nodeValue) { swapped.set(t, { fake: t.nodeValue, real }); t.nodeValue = real; }
   }
   new MutationObserver((muts) => {
     for (const m of muts) {
@@ -269,22 +291,26 @@
   const DRAFT_FIELDS = 'textarea[aria-label^="Draft" i], input[aria-label^="Draft" i]';
   let draftPause = false;
   function unmaskDraftFields() {
-    if (!enabled || draftPause || !shield.mapping().length) return;
+    if (!enabled || draftPause || claudeView || !shield.mapping().length) return;
     document.querySelectorAll(DRAFT_FIELDS).forEach((el) => {
       if (el === document.activeElement) return; // don't fight the user while typing
       const v = el.value, real = shield.unmask(v);
       if (real === v) return;
-      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      Object.getOwnPropertyDescriptor(proto, "value").set.call(el, real); // works with React-controlled boxes
-      el.dispatchEvent(new Event("input", { bubbles: true }));
+      swapped.set(el, { fake: v, real });
+      setBoxValue(el, real);
     });
+  }
+  function setBoxValue(el, value) {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value); // works with React-controlled boxes
+    el.dispatchEvent(new Event("input", { bubbles: true }));
   }
   setInterval(() => {
     unmaskDraftFields();
     // browser tab title ("Reply to Dorian Kingsley - Claude")
-    if (enabled && shield.mapping().length) {
+    if (enabled && !claudeView && shield.mapping().length) {
       const t = shield.unmask(document.title);
-      if (t !== document.title) document.title = t;
+      if (t !== document.title) { fakeTitle = document.title; document.title = t; }
       const title = t.replace(/\s*[-–]\s*Claude\s*$/, "").trim();
       if (currentKey && currentKey !== "new" && title && title !== chatTitle && !/^(new (chat|session)|claude)$/i.test(title)) {
         chatTitle = title; save();
@@ -388,6 +414,14 @@
       padding: 7px 12px; border-radius: 999px; border: 1px solid #c7d2fe; background: #eef2ff; color: #3730a3;
       font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
     .badge.off { background: #f4f4f5; color: #71717a; border-color: #d4d4d8; }
+    .badge.view { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    .viewrow { margin: 10px 0 4px; padding: 10px; border: 1px solid #e4e4e7; border-radius: 10px; background: #fafafa; }
+    .viewrow .sub { margin: 2px 0 0; font-size: 12px; }
+    .switch:disabled { opacity: .4; cursor: not-allowed; }
+    .banner { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2147483647; display: flex; align-items: center; gap: 8px;
+      background: #fef3c7; color: #78350f; border: 1px solid #fcd34d; border-radius: 10px; padding: 8px 12px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
+    .banner[hidden] { display: none; }
+    .banner button { border-color: #d97706; color: #92400e; background: #fff; }
     .panel { position: fixed; right: 16px; bottom: 60px; z-index: 2147483646; width: 380px; max-height: 72vh; overflow: auto;
       background: #fff; color: #18181b; border: 1px solid #e4e4e7; border-radius: 12px; padding: 14px;
       box-shadow: 0 8px 30px rgba(0,0,0,.18); font-size: 13px; display: none; }
@@ -429,6 +463,8 @@
     </div>
     <section id="tab-protect">
       <p class="sub">Claude only receives fake names and details. You see the real ones.</p>
+      <div class="row viewrow"><div><b>👁 Show the chat as Claude sees it</b><br><span class="sub">Every message, title and draft with the names Claude actually got.</span></div>
+        <button class="switch" id="viewToggle" title="Show the chat as Claude sees it"></button></div>
       <h4>What Claude saw (last message)</h4>
       <pre id="last"></pre>
       <h4>Hidden in this chat (real → fake)</h4>
@@ -453,6 +489,8 @@
       <input type="file" id="importFile" accept=".html,.htm,.enc,.json,text/plain,text/html" style="display:none">
     </section>
   </div>
+  <div class="banner" id="banner" hidden>👁 <b>Claude's view.</b> This is exactly what Claude received: no real names.
+    <button id="bannerBack">Back to real names</button></div>
   <div class="toast" id="toast"></div>`;
   const $ = (id) => ui.getElementById(id);
   (document.body || document.documentElement).appendChild(host);
@@ -473,8 +511,11 @@
     $(id).value = ""; $(id).type = "password"; $(id).classList.remove("shown");
   }) || ui.querySelectorAll(".eye").forEach((b) => b.classList.remove("on"));
 
+  $("viewToggle").onclick = () => { if (enabled) showClaudeView(!claudeView); };
+  $("bannerBack").onclick = () => showClaudeView(false);
+
   $("badge").onclick = () => { $("panel").classList.toggle("open"); render(); };
-  $("toggle").onclick = () => { enabled = !enabled; save(); render(); toast(enabled ? "🛡 pii-veil is ON" : "pii-veil is OFF: messages go to Claude unmasked", !enabled); };
+  $("toggle").onclick = () => { if (enabled && claudeView) showClaudeView(false); enabled = !enabled; save(); render(); toast(enabled ? "🛡 pii-veil is ON" : "pii-veil is OFF: messages go to Claude unmasked", !enabled); };
   // ---- cheatsheet export / import
   const allData = () => {
     save();
@@ -547,10 +588,16 @@
   };
 
   function render() {
+    if ($("viewToggle")) {
+      $("viewToggle").className = "switch" + (claudeView ? " on" : "");
+      $("viewToggle").disabled = !enabled;
+      $("banner").hidden = !claudeView;
+    }
     if ($("lastBackup")) $("lastBackup").textContent = lastBackup ? `Last export: ${lastBackup}.` : "Not exported yet.";
     const rows = shield.mapping();
-    $("badge").className = "badge" + (enabled ? "" : " off");
-    $("badge").textContent = enabled ? `🛡 pii-veil ON${rows.length ? ` · ${rows.length} hidden` : ""}` : "pii-veil OFF";
+    $("badge").className = "badge" + (!enabled ? " off" : claudeView ? " view" : "");
+    $("badge").textContent = !enabled ? "pii-veil OFF" : claudeView ? "👁 Claude's view"
+      : `🛡 pii-veil ON${rows.length ? ` · ${rows.length} hidden` : ""}`;
     $("toggle").className = "switch" + (enabled ? " on" : "");
     $("last").textContent = (lastSent || "").replace(/\n{3,}/g, "\n\n") || "Nothing sent yet.";
     $("last").className = lastSent ? "" : "muted";
