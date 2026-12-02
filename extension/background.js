@@ -17,6 +17,7 @@ Reply ONLY with JSON in this shape: {"entities":[{"text":"...","kind":"PERSON"}]
 kind is one of PERSON, ORG, ADDRESS, ID. If there is nothing, reply {"entities":[]}.`;
 
 const KINDS = new Set(["PERSON", "ORG", "ADDRESS", "ID"]);
+const KEEP_ALIVE = "30m"; // keep the model in memory between messages (Ollama's default is 5 minutes)
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost):\d+\/?$/;
 
 // Split long messages so a small model reads each part properly.
@@ -75,7 +76,7 @@ async function detect(url, model, text) {
   try {
     for (const part of chunks(text)) {
       const res = await call(url, "/api/chat", {
-        model, stream: false, format: "json", options: { temperature: 0 },
+        model, stream: false, format: "json", options: { temperature: 0 }, keep_alive: KEEP_ALIVE,
         messages: [{ role: "system", content: PROMPT }, { role: "user", content: part }],
       }, 90000);
       let items = [];
@@ -87,6 +88,19 @@ async function detect(url, model, text) {
       }
     }
     return { ok: true, entities: found };
+  } catch (e) {
+    return { ok: false, status: e.status, error: e.message };
+  }
+}
+
+// Load the model into memory ahead of time, so the first message isn't slow.
+// (Ollama loads a model when it gets an empty prompt.)
+async function warm(url, model) {
+  if (!LOCAL.test(url)) return { ok: false, status: "not-local" };
+  const t0 = Date.now();
+  try {
+    await call(url, "/api/generate", { model, prompt: "", keep_alive: KEEP_ALIVE, stream: false }, 120000);
+    return { ok: true, ms: Date.now() - t0 };
   } catch (e) {
     return { ok: false, status: e.status, error: e.message };
   }
@@ -115,7 +129,8 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage)
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (msg && msg.type === "llm-status") { status(msg.url).then(reply); return true; }
     if (msg && msg.type === "llm-detect") { detect(msg.url, msg.model, msg.text).then(reply); return true; }
+    if (msg && msg.type === "llm-warm") { warm(msg.url, msg.model).then(reply); return true; }
     return false;
   });
 }
-if (typeof module !== "undefined") module.exports = { chunks, status, detect, PROMPT };
+if (typeof module !== "undefined") module.exports = { chunks, status, detect, warm, PROMPT };
