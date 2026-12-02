@@ -514,6 +514,8 @@
     details.chat { border: 1px solid #e4e4e7; border-radius: 8px; margin: 6px 0; padding: 4px 8px; }
     details.chat summary { cursor: pointer; font-size: 12px; font-weight: 600; padding: 2px 0; }
     details.chat summary .n { font-weight: 400; color: #71717a; }
+    details.chat.here { border-color: #a5b4fc; background: #eef2ff; }
+    .herebadge { font-size: 10px; font-weight: 600; color: #3730a3; background: #e0e7ff; border-radius: 999px; padding: 1px 7px; margin-left: 2px; }
     details.chat .open { font-size: 11px; color: #4f46e5; text-decoration: none; }
     mark { background: #fef08a; color: inherit; padding: 0; }
     input.field { width: 100%; border: 1px solid #d4d4d8; border-radius: 8px; padding: 6px 8px; font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
@@ -826,7 +828,8 @@
       rows: (id === currentKey ? shield : new Shield(JSON.parse(JSON.stringify(c.state)))).mappingDetailed(),
     }));
     if (legacy) list.push({ id: "", title: "Older chats (before version 0.2)", rows: new Shield(JSON.parse(JSON.stringify(legacy))).mappingDetailed() });
-    const withItems = list.filter((c) => c.rows.length);
+    const withItems = list.filter((c) => c.rows.length || c.id === currentKey)
+      .sort((a, b) => (b.id === currentKey) - (a.id === currentKey)); // the open chat first
     const total = withItems.reduce((n, c) => n + c.rows.length, 0);
     $("allSummary").textContent = withItems.length
       ? `${withItems.length} chat${withItems.length === 1 ? "" : "s"} · ${total} hidden item${total === 1 ? "" : "s"}, stored only in this browser.`
@@ -836,8 +839,10 @@
     const shown = withItems.filter(match);
     $("allChats").innerHTML = shown.length ? shown.map((c) => {
       const titleHit = !!lq && c.title.toLowerCase().includes(lq); // title matched: show the whole chat, still highlight
-      return `<details class="chat"${lq || c.id === currentKey ? " open" : ""}><summary>${markText(c.title, q)} <span class="n">· ${c.rows.length}</span>` +
-        (c.id ? ` <a class="open" href="https://claude.ai/chat/${encodeURIComponent(c.id)}">open ↗</a>` : "") + "</summary>" +
+      const here = c.id && c.id === currentKey;
+      return `<details class="chat${here ? " here" : ""}"${lq || here ? " open" : ""}><summary>${markText(c.title, q)} <span class="n">· ${c.rows.length}</span>` +
+        (here ? ' <span class="herebadge">● This chat</span>'
+          : c.id ? ` <a class="open" href="https://claude.ai/chat/${encodeURIComponent(c.id)}">open ↗</a>` : "") + "</summary>" +
         groupedHtml(c.rows, q, false, titleHit) + "</details>";
     }).join("") : (withItems.length ? '<span class="muted">No matches.</span>' : "");
   }
