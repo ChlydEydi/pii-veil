@@ -73,6 +73,9 @@ again. (Normally not needed: pii-veil handles this itself.)
 
 The **Backup** tab lists every chat's hidden items in one place, with a search box: type a
 name or company to see which chats it appears in and what Claude saw instead.
+The chat you're in is marked **This chat**. Each chat shows when it was last opened; deleted a
+chat on claude.ai? Click **🗑 Forget this chat** to delete its real names from this browser too
+(pii-veil can't tell on its own that a chat was deleted).
 
 ## Back up your real names (cheatsheet)
 

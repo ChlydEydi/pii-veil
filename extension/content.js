@@ -23,7 +23,8 @@
   let llm = { on: false, url: "http://127.0.0.1:11434", model: "qwen2.5:3b" }; // local AI (Ollama)
   let chatTitle = "";
   let titleAtSwitch = "";     // tab title when we switched chats; not this chat's title yet
-  let switchedAt = 0;         // real title of the current chat (for the cheatsheet)
+  let switchedAt = 0;
+         // real title of the current chat (for the cheatsheet)
   const cache = new Map();    // chatId -> Shield, for sidebar titles
 
   // ------------------------------------------------------------ storage
@@ -49,7 +50,8 @@
 
   function save() {
     if (currentKey && currentKey !== "new") {
-      chats[currentKey] = { state: shield.toJSON(), last: lastSent, title: chatTitle || (chats[currentKey] || {}).title || "" };
+      chats[currentKey] = { state: shield.toJSON(), last: lastSent, title: chatTitle || (chats[currentKey] || {}).title || "",
+        opened: Date.now() };
       cache.set(currentKey, shield);
     }
     if (!alive()) return;
@@ -57,6 +59,24 @@
       store.set({ veilChats: chats, veilKnown: known, veilNames: names, veilEnabled: enabled, veilLlm: llm, veilLevel: level }).catch((e) => LOG("save failed", e));
     } catch (e) { LOG("save failed", e); }
   }
+
+  // Another claude.ai tab saved: take its lists (e.g. a chat forgotten there), but keep
+  // this tab's open chat as it is here, so neither tab undoes the other.
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== "local" || !loaded) return;
+      if (changes.veilChats) {
+        const theirs = changes.veilChats.newValue || {};
+        const mine = currentKey && currentKey !== "new" ? chats[currentKey] : null;
+        chats = Object.assign({}, theirs);
+        if (mine) chats[currentKey] = mine;
+        cache.clear();
+      }
+      if (changes.veilNames) names = changes.veilNames.newValue || [];
+      if (changes.veilKnown) known = Object.assign({}, changes.veilKnown.newValue || {}, known);
+      render();
+    });
+  } catch (e) { LOG("no storage sync", e); }
 
   // Which chat are we in? claude.ai/chat/<id>, or "new" before the first message.
   const chatKey = () => (location.pathname.match(/\/chat\/([0-9a-f-]{8,})/i) || [])[1] || "new";
@@ -516,6 +536,9 @@
     details.chat summary .n { font-weight: 400; color: #71717a; }
     details.chat.here { border-color: #a5b4fc; background: #eef2ff; }
     .herebadge { font-size: 10px; font-weight: 600; color: #3730a3; background: #e0e7ff; border-radius: 999px; padding: 1px 7px; margin-left: 2px; }
+    details.chat .meta { font-size: 11px; color: #71717a; margin: 0 0 4px; }
+    button.forgetchat { border: none; background: none; padding: 0; font-size: 11px; color: #b91c1c; cursor: pointer; }
+    button.forgetchat.armed { font-weight: 600; text-decoration: underline; }
     details.chat .open { font-size: 11px; color: #4f46e5; text-decoration: none; }
     mark { background: #fef08a; color: inherit; padding: 0; }
     input.field { width: 100%; border: 1px solid #d4d4d8; border-radius: 8px; padding: 6px 8px; font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
@@ -819,12 +842,37 @@
     return out + escHtml(t.slice(from));
   }
 
+  function ago(t) {
+    const days = Math.floor((Date.now() - t) / 86400000);
+    const date = new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    return days < 1 ? "today" : days === 1 ? "yesterday" : days < 30 ? `${days} days ago (${date})` : `${date}, over a month ago`;
+  }
+  let armedChat = "";
+  function wireForgetChat() {
+    $("allChats").querySelectorAll("button.forgetchat").forEach((b) => (b.onclick = (e) => {
+      e.preventDefault();
+      const id = b.dataset.id;
+      if (armedChat !== id) {
+        armedChat = id;
+        b.textContent = "Click again: delete its real names for good";
+        b.classList.add("armed");
+        setTimeout(() => { if (armedChat === id) { armedChat = ""; renderAllChats(); } }, 4000);
+        return;
+      }
+      armedChat = "";
+      const title = (chats[id] || {}).title || "this chat";
+      delete chats[id]; cache.delete(id);
+      save(); renderAllChats(); render();
+      toast(`Forgot "${title}". If you open it again, it will show the fake names.`);
+    }));
+  }
+
   function renderAllChats() {
     if (!$("allChats") || $("tab-backup").hidden) return;
     save(); // include the open chat as it is now
     const q = $("allSearch").value;
     const list = Object.entries(chats).map(([id, c]) => ({
-      id, title: c.title || "Untitled chat",
+      id, title: c.title || "Untitled chat", opened: c.opened || 0,
       rows: (id === currentKey ? shield : new Shield(JSON.parse(JSON.stringify(c.state)))).mappingDetailed(),
     }));
     if (legacy) list.push({ id: "", title: "Older chats (before version 0.2)", rows: new Shield(JSON.parse(JSON.stringify(legacy))).mappingDetailed() });
@@ -843,8 +891,11 @@
       return `<details class="chat${here ? " here" : ""}"${lq || here ? " open" : ""}><summary>${markText(c.title, q)} <span class="n">· ${c.rows.length}</span>` +
         (here ? ' <span class="herebadge">● This chat</span>'
           : c.id ? ` <a class="open" href="https://claude.ai/chat/${encodeURIComponent(c.id)}">open ↗</a>` : "") + "</summary>" +
+        `<div class="meta">${here ? "Open now" : c.opened ? "Last opened " + ago(c.opened) : "Last opened: not recorded"}` +
+        (c.id && !here ? ` · <button class="forgetchat" data-id="${escHtml(c.id)}">🗑 Forget this chat</button>` : "") + "</div>" +
         groupedHtml(c.rows, q, false, titleHit) + "</details>";
     }).join("") : (withItems.length ? '<span class="muted">No matches.</span>' : "");
+    wireForgetChat();
   }
 
   const escHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
