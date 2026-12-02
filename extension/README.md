@@ -23,7 +23,9 @@ If you forget, pii-veil blocks sending and asks you to refresh.
   A short note says how many items were hidden.
 - Click the **🛡 badge**. The **Protection** tab shows:
   - **What Claude saw**: the exact masked text that was sent
-  - **Hidden in this chat**: each real value → its fake. Click **✕** to forget one item
+  - **Hidden in this chat**: each real value → its fake, grouped (people, contact details,
+    companies & addresses, IDs, places & money). A search box appears for long lists.
+    Click **✕** to forget one item
   - **Always hide**: names the built-in list doesn't know (one per line)
   - an **on/off switch**
 - **👁 Show the chat as Claude sees it** (Protection tab): flips the whole page (your
@@ -66,6 +68,11 @@ that chat, also with the local AI off.
 If **Test connection** says Ollama blocked pii-veil, run
 `setx OLLAMA_ORIGINS "chrome-extension://*"`, quit Ollama from its tray icon and open it
 again. (Normally not needed: pii-veil handles this itself.)
+
+## All chats
+
+The **Backup** tab lists every chat's hidden items in one place, with a search box: type a
+name or company to see which chats it appears in and what Claude saw instead.
 
 ## Back up your real names (cheatsheet)
 

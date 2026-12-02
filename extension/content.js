@@ -5,7 +5,7 @@
  */
 (() => {
   "use strict";
-  const { Shield, LEVELS, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening } = window.PiiVeil;
+  const { Shield, LEVELS, GROUPS, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening } = window.PiiVeil;
   const LOG = (...a) => console.debug("[pii-veil]", ...a);
 
   let shield = new Shield();  // the CURRENT chat's real <-> fake list
@@ -503,6 +503,14 @@
     .pw { position: relative; } .pw input { padding-right: 34px !important; }
     .eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: none; background: none; padding: 4px; color: #71717a; line-height: 0; }
     .eye:hover { color: #3730a3; } .eye .slash { display: none; } .eye.on .slash { display: inline; }
+    input.search { margin: 2px 0 6px; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    .grp { margin: 8px 0 2px; font-size: 11px; font-weight: 600; color: #52525b; }
+    .grp span { font-weight: 400; color: #a1a1aa; }
+    details.chat { border: 1px solid #e4e4e7; border-radius: 8px; margin: 6px 0; padding: 4px 8px; }
+    details.chat summary { cursor: pointer; font-size: 12px; font-weight: 600; padding: 2px 0; }
+    details.chat summary .n { font-weight: 400; color: #71717a; }
+    details.chat .open { font-size: 11px; color: #4f46e5; text-decoration: none; }
+    mark { background: #fef08a; color: inherit; padding: 0; }
     input.field { width: 100%; border: 1px solid #d4d4d8; border-radius: 8px; padding: 6px 8px; font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
     .fix { margin-top: 8px; padding: 8px 10px; border: 1px solid #fcd34d; background: #fffbeb; border-radius: 8px; font-size: 12px; color: #78350f; }
     .fix pre { margin: 6px 0; padding: 6px; background: #fff; border-radius: 6px; font-size: 11px; white-space: pre-wrap; }
@@ -543,6 +551,7 @@
       <h4>What Claude saw (last message)</h4>
       <pre id="last"></pre>
       <h4>Hidden in this chat (real → fake)</h4>
+      <input type="search" id="mapSearch" class="field search" placeholder="Search real or fake…" hidden>
       <div id="map"></div>
       <h4>Always hide these names</h4>
       <p class="sub">One per line. For people the built-in list doesn't know.</p>
@@ -570,6 +579,10 @@
         <li>Click <b>Test connection</b>, then turn the switch on.</li></ol>
     </section>
     <section id="tab-backup" hidden>
+      <h4>All chats</h4>
+      <p class="sub" id="allSummary"></p>
+      <input type="search" id="allSearch" class="field search" placeholder="Search all chats, e.g. a name or company…">
+      <div id="allChats"></div>
       <p class="sub">Your real ↔ fake lists live only in this browser. Export an encrypted cheatsheet so you can restore the real names on another computer. <span id="lastBackup"></span></p>
       <h4>Export</h4>
       <p class="sub">Downloads one file. Double-click it any time to see your real names; it asks for this password.</p>
@@ -594,6 +607,7 @@
     $("tab-protect").hidden = t.dataset.tab !== "protect";
     $("tab-backup").hidden = t.dataset.tab !== "backup";
     $("tab-ai").hidden = t.dataset.tab !== "ai";
+    renderAllChats();
   }));
   ui.querySelectorAll(".eye").forEach((b) => (b.onclick = () => {
     const input = $(b.dataset.for), show = input.type === "password";
@@ -605,6 +619,9 @@
   const hidePasswords = () => ["pw1", "pw2", "pw3"].forEach((id) => {
     $(id).value = ""; $(id).type = "password"; $(id).classList.remove("shown");
   }) || ui.querySelectorAll(".eye").forEach((b) => b.classList.remove("on"));
+
+  $("mapSearch").oninput = () => render();
+  $("allSearch").oninput = () => renderAllChats();
 
   ui.querySelectorAll(".lvl").forEach((b) => (b.onclick = () => {
     level = +b.dataset.level; save(); render();
@@ -750,12 +767,10 @@
     $("toggle").className = "switch" + (enabled ? " on" : "");
     $("last").textContent = (lastSent || "").replace(/\n{3,}/g, "\n\n") || "Nothing sent yet.";
     $("last").className = lastSent ? "" : "muted";
-    $("map").innerHTML = rows.length
-      ? "<table>" + rows.map(([r, f], i) => `<tr><td>${escHtml(r)}</td><td class="arrow">→</td><td class="fake">${escHtml(f)}</td>` +
-          `<td class="x"><button class="forget" data-i="${i}" title="Forget this item">✕</button></td></tr>`).join("") + "</table>"
-      : '<span class="muted">Nothing hidden yet.</span>';
-    ui.querySelectorAll("button.forget").forEach((b) => (b.onclick = () => {
-      const [real] = rows[+b.dataset.i];
+    $("mapSearch").hidden = rows.length <= 15 && !$("mapSearch").value;
+    $("map").innerHTML = groupedHtml(shield.mappingDetailed(), $("mapSearch").value, true);
+    $("map").querySelectorAll("button.forget").forEach((b) => (b.onclick = () => {
+      const real = b.dataset.real;
       shield.forget(real);
       const key = real.toLowerCase();
       for (const k of Object.keys(known)) if (k === key || k.split(/\s+/).includes(key)) delete known[k];
@@ -763,7 +778,55 @@
       toast(`Forgot "${real}". Old messages with it will show the fake name now.`);
     }));
     if (ui.activeElement !== $("names")) $("names").value = names.join("\n");
+    renderAllChats();
   }
+  // Rows grouped by type; matching words highlighted; optional forget buttons.
+  function groupedHtml(rows, query, withForget) {
+    const q = (query || "").trim().toLowerCase();
+    const hit = (t) => !q || t.toLowerCase().includes(q);
+    const mark = (t) => {
+      const h = escHtml(t);
+      if (!q) return h;
+      const i = t.toLowerCase().indexOf(q);
+      return i < 0 ? h : escHtml(t.slice(0, i)) + "<mark>" + escHtml(t.slice(i, i + q.length)) + "</mark>" + escHtml(t.slice(i + q.length));
+    };
+    const shown = rows.filter((r) => hit(r.real) || hit(r.fake));
+    if (!shown.length) return '<span class="muted">' + (rows.length ? "No matches." : "Nothing hidden yet.") + "</span>";
+    return GROUPS.map(([g, label]) => {
+      const rs = shown.filter((r) => r.group === g);
+      if (!rs.length) return "";
+      return `<div class="grp">${label} <span>${rs.length}</span></div><table>` + rs.map((r) =>
+        `<tr><td>${mark(r.real)}</td><td class="arrow">→</td><td class="fake">${mark(r.fake)}</td>` +
+        (withForget ? `<td class="x"><button class="forget" data-real="${escHtml(r.real)}" title="Forget this item">✕</button></td>` : "") +
+        "</tr>").join("") + "</table>";
+    }).join("");
+  }
+
+  function renderAllChats() {
+    if (!$("allChats") || $("tab-backup").hidden) return;
+    save(); // include the open chat as it is now
+    const q = $("allSearch").value;
+    const list = Object.entries(chats).map(([id, c]) => ({
+      id, title: c.title || "Untitled chat",
+      rows: (id === currentKey ? shield : new Shield(JSON.parse(JSON.stringify(c.state)))).mappingDetailed(),
+    }));
+    if (legacy) list.push({ id: "", title: "Older chats (before version 0.2)", rows: new Shield(JSON.parse(JSON.stringify(legacy))).mappingDetailed() });
+    const withItems = list.filter((c) => c.rows.length);
+    const total = withItems.reduce((n, c) => n + c.rows.length, 0);
+    $("allSummary").textContent = withItems.length
+      ? `${withItems.length} chat${withItems.length === 1 ? "" : "s"} · ${total} hidden item${total === 1 ? "" : "s"}, stored only in this browser.`
+      : "No hidden items yet.";
+    const lq = q.trim().toLowerCase();
+    const match = (c) => !lq || c.title.toLowerCase().includes(lq) || c.rows.some((r) => (r.real + " " + r.fake).toLowerCase().includes(lq));
+    const shown = withItems.filter(match);
+    $("allChats").innerHTML = shown.length ? shown.map((c) => {
+      const rowsQ = c.title.toLowerCase().includes(lq) ? "" : q; // title matched: show the whole chat
+      return `<details class="chat"${lq || c.id === currentKey ? " open" : ""}><summary>${escHtml(c.title)} <span class="n">· ${c.rows.length}</span>` +
+        (c.id ? ` <a class="open" href="https://claude.ai/chat/${encodeURIComponent(c.id)}">open ↗</a>` : "") + "</summary>" +
+        groupedHtml(c.rows, rowsQ, false) + "</details>";
+    }).join("") : (withItems.length ? '<span class="muted">No matches.</span>' : "");
+  }
+
   const escHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
   let toastTimer;

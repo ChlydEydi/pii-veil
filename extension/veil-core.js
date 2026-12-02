@@ -234,10 +234,11 @@
       this.tables = s.tables || { first: {}, last: {}, domain: {}, value: {} };
       this.originals = s.originals || {};
       this.known = s.known || {};
+      this.kinds = s.kinds || {}; // "value:<real>" -> kind, so the panel can group items
       this.used = new Set(Object.values(this.tables).flatMap((t) => Object.values(t).map((v) => v.toLowerCase())));
       this.forbid = "";
     }
-    toJSON() { return { secret: this.secret, tables: this.tables, originals: this.originals, known: this.known }; }
+    toJSON() { return { secret: this.secret, tables: this.tables, originals: this.originals, known: this.known, kinds: this.kinds }; }
 
     /** Mask text. names = user's "Always hide" list; found = items the local AI found
      *  ([{text, kind: PERSON|ORG|ADDRESS|ID}]). Returns {text, entities}. */
@@ -282,6 +283,19 @@
     }
 
     /** [real, fake] rows for the "What Claude saw" panel. */
+    /** [{real, fake, group}] for the panel. group: people | contact | org | id | place */
+    mappingDetailed() {
+      return this.mapping().map(([real, fake]) => ({ real, fake, group: this.groupOf(real) }));
+    }
+    groupOf(real) {
+      const low = real.toLowerCase();
+      if (low in this.tables.first || low in this.tables.last) return "people";
+      const kind = this.kinds[`value:${low}`] || guessKind(real);
+      return { EMAIL: "contact", PHONE: "contact", URL: "contact", IP: "contact",
+        ORG: "org", ADDRESS: "org", CUSTOM: "org", ID: "id", NRIC: "id", CARD: "id",
+        PLACE: "place", MONEY: "place" }[kind] || "org";
+    }
+
     mapping() {
       const rows = [];
       for (const t of ["first", "last", "value"]) for (const [k, f] of Object.entries(this.tables[t])) rows.push([this.originals[`${t}:${k}`] || k, f]);
@@ -332,6 +346,7 @@
     value(real, make) { return this.unique("value", this.remember("value", real), make); }
 
     fakeFor(e) {
+      if (e.kind !== "PERSON") this.kinds[`value:${e.text.toLowerCase()}`] = e.kind;
       const t = e.text;
       switch (e.kind) {
         case "PERSON": return this.fakePerson(t);
@@ -385,6 +400,20 @@
         return `${l}@${fd}`;
       });
     }
+  }
+
+  // For lists saved before kinds were remembered (version < 0.7)
+  function guessKind(v) {
+    if (/@/.test(v)) return "EMAIL";
+    if (/^https?:\/\//i.test(v)) return "URL";
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(v)) return "IP";
+    if (/^[STFGM]\d{7}[A-Z]$/.test(v)) return "NRIC";
+    if (MONEY_RE.source && new RegExp(`^(?:${MONEY_RE.source})$`).test(v)) return "MONEY";
+    if (/^(?:\+?[\d\s()-]{7,})$/.test(v)) return v.replace(/\D/g, "").length >= 13 ? "CARD" : "PHONE";
+    if (/^#?\d{4,}$|^[A-Z]{2,5}-\d/.test(v)) return "ID";
+    if (/\b(Road|Street|Avenue|Lane|Drive)\b/.test(v)) return "ADDRESS";
+    if (PLACES.includes(v)) return "PLACE";
+    return "ORG";
   }
 
   function worthRemembering(e) {
@@ -501,12 +530,16 @@
     return JSON.parse(m[1]);
   }
 
+  const GROUPS = [
+    ["people", "👤 People"], ["contact", "✉️ Contact details"], ["org", "🏢 Companies & addresses"],
+    ["id", "🔢 IDs & numbers"], ["place", "📍 Places & money"],
+  ];
   const LEVELS = {
     1: { name: "Basic", hides: "People and contact details: names, emails, phone numbers, IDs, card numbers, links." },
     2: { name: "Standard", hides: "Also companies, street addresses and account, invoice or order numbers." },
     3: { name: "Strict", hides: "Also places (cities, countries) and money amounts. Claude's time zones, distances and sums may be wrong." },
   };
-  const api = { Shield, detect, luhnOk, LEVELS, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening };
+  const api = { Shield, detect, luhnOk, LEVELS, GROUPS, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PiiVeil = api;
 })(typeof self !== "undefined" ? self : this);
