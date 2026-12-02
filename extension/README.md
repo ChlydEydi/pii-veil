@@ -32,6 +32,20 @@ If you forget, pii-veil blocks sending and asks you to refresh.
   It changes only what you see on your screen.
 - Copying text from Claude's answer gives you the real names.
 
+## Privacy levels
+
+Choose how much to hide in the **Protection** tab. Higher levels hide more but Claude has
+less to work with; the panel says what each level costs.
+
+| Level | Hides | What Claude may get wrong |
+| --- | --- | --- |
+| **Basic** | People and contact details: names, emails, phone numbers, IDs, card numbers, links | Almost nothing |
+| **Standard** (default) | + companies ("Tan & Co", "Goh Motors Pte Ltd"), street addresses, account / invoice / order numbers | Answers that need to know the real company |
+| **Strict** | + places (cities, countries) and money amounts with a currency | Time zones, distances and sums, because Claude works with fake places and numbers |
+
+Names on your **Always hide** list are hidden at every level. A level applies to the
+messages you send after choosing it.
+
 ## Local AI: find more names (optional)
 
 The built-in rules catch emails, phone numbers, IDs and common first names. A small AI
@@ -89,8 +103,8 @@ Click the badge and "What Claude saw" to prove the real names never left.
 ## Limits (prototype)
 
 - **Plain text only.** Images and files are sent as they are; pii-veil shows a warning.
-- Without the local AI, unusual names (e.g. "chlyde iza") and company names need to be
-  added to **Always hide**.
+- Without the local AI, unusual names (e.g. "chlyde iza") need to be added to **Always hide**.
+  Company names are found by their ending (Ltd, Holdings, & Co, …) at Standard level and up.
 - Claude's **draft cards** (e.g. email drafts with *Send via Gmail*) show real names.
   Claude's **Artifacts** panel may still show fake names.
 - If you **edit an earlier message**, its edit box shows the fake names (on purpose).

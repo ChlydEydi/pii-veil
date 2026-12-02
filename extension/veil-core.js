@@ -44,6 +44,25 @@
     Ironbark Juniperhill Kestrelwood Larkspur Marlowe Nightingale Oakridge Pinecrest Quillfeather
     Riverstone Silverbirch Thornbury Umberleigh`);
   const FAKE_DOMAINS = FAKE_COMPANIES.map((c) => c.toLowerCase() + ".example");
+  const FAKE_PLACES = W(`Northvale Eastmoor Kingsport Westbrook Silverton Ravenmoor Brightwater Ashford
+    Oakbridge Fernhill Stonehaven Mirefield Larkhaven Duncaster Elmsworth Greywater Highmoor Lowell`);
+  // Level 3 hides these (capitalised, as written). Fictional fakes keep it obvious they're not real.
+  const PLACES = [
+    "Singapore", "Malaysia", "Kuala Lumpur", "Penang", "Johor Bahru", "Johor", "Hong Kong", "China", "Shanghai",
+    "Beijing", "Shenzhen", "Guangzhou", "Taiwan", "Taipei", "Japan", "Tokyo", "Osaka", "Korea", "South Korea", "Seoul",
+    "Vietnam", "Hanoi", "Ho Chi Minh City", "Thailand", "Bangkok", "Indonesia", "Jakarta", "Bali", "Philippines",
+    "Manila", "Cebu", "Davao", "India", "Mumbai", "Delhi", "New Delhi", "Bangalore", "Australia", "Sydney", "Melbourne",
+    "Perth", "New Zealand", "Auckland", "London", "Manchester", "United Kingdom", "England", "Scotland", "Ireland",
+    "Dublin", "France", "Paris", "Germany", "Berlin", "Munich", "Frankfurt", "Netherlands", "Amsterdam", "Spain",
+    "Madrid", "Barcelona", "Italy", "Rome", "Milan", "Switzerland", "Zurich", "Geneva", "Dubai", "Abu Dhabi", "UAE",
+    "Saudi Arabia", "Qatar", "Doha", "United States", "USA", "New York", "San Francisco", "Los Angeles", "Seattle",
+    "Chicago", "Boston", "Canada", "Toronto", "Vancouver", "Brazil", "Mexico", "Orchard", "Jurong", "Tampines",
+    "Woodlands", "Changi", "Sentosa", "Punggol", "Bedok", "Ang Mo Kio", "Raffles Place", "Petaling Jaya", "Cyberjaya",
+  ].sort((a, b) => b.length - a.length);
+  const COMPANY_SUFFIX = "(?:Pte\\.? Ltd\\.?|Sdn\\.? Bhd\\.?|Ltd\\.?|Inc\\.?|LLC|LLP|PLC|Corp(?:oration)?\\.?|Co\\.|Company|Holdings|Group|" +
+    "Logistics|Trading|Studios?|Foods?|Motors|Design|Designs|Consulting|Bank|Capital|Ventures|Partners|Technologies|" +
+    "Tech|Systems|Solutions|Industries|Enterprises?|Labs?|Media|Digital|Global|International|Associates|Clinic|Hospital|Academy)";
+  const NOT_COMPANY_START = new Set(W(`The A An Our Your Their This That These Those My His Her Its We They I In On At For From To With And Of`));
 
   const AMBIGUOUS_LOWER = new Set(W(`mark jack frank amber lily carol heather roger christian ha joy
     will may grace rose`));
@@ -77,7 +96,21 @@
   const PHONE_RE = /(?<![\w+])(?:\+\d{1,3}[\s-]?)?(?:\(\d{1,4}\)[\s-]?)?\d{3,4}[\s-]?\d{3,4}(?:[\s-]?\d{2,4})?(?!\w)/g;
   const HONORIFIC_RE = /\b(?:Mr|Mrs|Ms|Miss|Mdm|Dr|Prof|Sir|Madam)\.?\s+([A-Z][a-z]+(?:-[A-Z][a-z]+)?(?:\s+[A-Z][a-z]+(?:-[A-Z][a-z]+)?)?)/g;
   const WORD_RE = /\b[A-Za-z][A-Za-z'-]*\b/g;
-  const PRIORITY = { EMAIL: 0, URL: 1, NRIC: 2, CARD: 3, IP: 4, PHONE: 5, ID: 6, ADDRESS: 7, PERSON: 8, CUSTOM: 9 };
+  // Level 2: companies, street addresses, account / invoice / order numbers
+  const ORG_RE = new RegExp(`\\b(?:[A-Z][A-Za-z0-9'-]+\\s+){0,3}(?:[A-Z][A-Za-z0-9'-]+\\s*&\\s*Co\\.?|[A-Z][A-Za-z0-9'-]+\\s+${COMPANY_SUFFIX})(?![A-Za-z])`, "g");
+  const ADDRESS_RE = /\b\d{1,5}[A-Z]?\s+(?:[A-Z][a-z]+\s+){1,3}(?:Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Way|Crescent|Cres|Close|Place|Walk|Terrace|Jalan|Lorong)\b\.?(?:,?\s*#\d{1,3}-\d{1,4})?(?:,?\s*(?:Singapore|S)\s*\(?\d{6}\)?)?/g;
+  const ID_RE = /\b[A-Z]{2,5}-\d[\d-]{2,}\b|#\d{4,}\b/g;
+  // Level 3: money with a currency, and places
+  const MONEY_RE = /(?:\b(?:SGD|USD|HKD|MYR|RM|EUR|GBP|JPY|RMB|CNY|PHP|AUD)\s?|(?:S\$|US\$|HK\$|A\$|\$|€|£|¥|₱))\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s?(?:k|K|m|M|million|bn|billion)\b)?|\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\s?(?:SGD|USD|HKD|MYR|EUR|GBP|dollars)\b/g;
+  const PLACE_RE = new RegExp(`(?<![\\w@.])(?:${PLACES.map((p) => p.replace(/ /g, "\\s+")).join("|")})(?![\\w])`, "g");
+  // Which kinds each privacy level hides (higher levels include lower ones)
+  const LEVEL_KINDS = {
+    1: ["PERSON", "EMAIL", "PHONE", "NRIC", "CARD", "IP", "URL", "CUSTOM_LIST"],
+    2: ["ORG", "ADDRESS", "ID", "CUSTOM"],
+    3: ["PLACE", "MONEY"],
+  };
+  const kindsFor = (level) => new Set([].concat(...[1, 2, 3].filter((l) => l <= level).map((l) => LEVEL_KINDS[l])));
+  const PRIORITY = { EMAIL: 0, URL: 1, NRIC: 2, CARD: 3, IP: 4, PHONE: 5, ID: 6, ADDRESS: 7, MONEY: 8, PERSON: 9, ORG: 10, PLACE: 11, CUSTOM: 12 };
 
   const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const onlySpaces = (s) => /^ *$/.test(s);
@@ -98,16 +131,34 @@
     const push = (start, end, kind) => found.push({ start, end, kind, text: text.slice(start, end) });
     const all = (re, fn) => { re.lastIndex = 0; let m; while ((m = re.exec(text))) fn(m); };
 
+    const level = opts.level || 2;
+    const allowed = kindsFor(level);
     for (const name of opts.names || []) {
       if (name.trim()) all(new RegExp(`(?<!\\w)${esc(name.trim())}(?!\\w)`, "gi"), (m) => push(m.index, m.index + m[0].length, "PERSON"));
+    }
+    if (level >= 2) {
+      all(ORG_RE, (m) => {
+        let start = m.index, t = m[0];
+        const first = t.split(/\s+/)[0];
+        if (NOT_COMPANY_START.has(first)) { const cut = t.indexOf(first) + first.length; start += cut; t = t.slice(cut).replace(/^\s+/, (w) => { start += w.length; return ""; }); }
+        if (t.split(/\s+/).length >= 2) push(start, start + t.length, "ORG");
+      });
+      all(ADDRESS_RE, (m) => push(m.index, m.index + m[0].length, "ADDRESS"));
+      all(ID_RE, (m) => push(m.index, m.index + m[0].length, "ID"));
+    }
+    if (level >= 3) {
+      all(MONEY_RE, (m) => push(m.index, m.index + m[0].length, "MONEY"));
+      all(PLACE_RE, (m) => push(m.index, m.index + m[0].length, "PLACE"));
     }
     // Found by the local AI: people (grown to the full name if it only gave half) and other items.
     for (const it of opts.found || []) {
       const t = String(it.text || "").trim();
       if (t.length < 2 || (!t.includes(" ") && COMMON_WORDS.has(t.toLowerCase()))) continue;
+      const kind = it.kind === "ORG" ? "ORG" : it.kind === "ADDRESS" ? "ADDRESS" : it.kind === "ID" ? "ID" : "PERSON";
+      if (!allowed.has(kind)) continue; // e.g. Basic level: the local AI's companies stay visible
       all(new RegExp(`(?<!\\w)${esc(t)}(?!\\w)`, "gi"), (m) => {
         if (it.kind === "PERSON") { const [a, b] = extendName(text, m.index, m.index + m[0].length); push(a, b, "PERSON"); }
-        else push(m.index, m.index + m[0].length, it.kind === "ADDRESS" ? "ADDRESS" : it.kind === "ID" ? "ID" : "CUSTOM");
+        else push(m.index, m.index + m[0].length, kind);
       });
     }
     for (const [known, kind] of Object.entries(opts.known || {})) {
@@ -190,7 +241,7 @@
 
     /** Mask text. names = user's "Always hide" list; found = items the local AI found
      *  ([{text, kind: PERSON|ORG|ADDRESS|ID}]). Returns {text, entities}. */
-    mask(text, names, found) {
+    mask(text, names, found, level) {
       // Never mask our own fakes again (e.g. when you edit a message that already holds them)
       const fakes = new Set(Object.values(this.tables).flatMap((t) => Object.values(t).map((v) => v.toLowerCase())));
       const isFake = (e) => {
@@ -198,7 +249,7 @@
         if (fakes.has(low)) return true;
         return e.kind === "PERSON" && low.split(/\s+/).every((w) => fakes.has(w));
       };
-      const entities = detect(text, { names: names || [], known: this.known, found: found || [] }).filter((e) => !isFake(e));
+      const entities = detect(text, { names: names || [], known: this.known, found: found || [], level: level || 2 }).filter((e) => !isFake(e));
       for (const e of entities) if (worthRemembering(e)) this.known[e.text.toLowerCase()] = e.kind;
       this.forbid = text.toLowerCase();
       let out = "", pos = 0;
@@ -289,8 +340,11 @@
         case "NRIC": return this.value(t, (r) => t[0] + Array.from({ length: 7 }, r.digit).join("") + String.fromCharCode(65 + r.int(0, 25)));
         case "CARD": return this.value(t, (r) => fakeCard(t, r));
         case "IP": return this.value(t, (r) => `203.0.113.${r.int(1, 254)}`);
+        case "PLACE": return this.value(t, (r) => r.pick(FAKE_PLACES));
+        case "MONEY": return this.value(t, (r) => fakeMoney(t, r));
+        case "ORG": return this.value(t, (r) => fakeOrg(t, r));
         case "ADDRESS": return this.value(t, (r) => `${r.int(2, 240)} ${r.pick(FAKE_LAST)} ${r.pick(["Road", "Street", "Avenue", "Lane", "Drive"])}`);
-        case "ID": return this.value(t, (r) => t.replace(/[0-9]/g, () => r.digit()).replace(/[A-Z]/g, () => String.fromCharCode(65 + r.int(0, 25))));
+        case "ID": return this.value(t, (r) => t.replace(/[0-9]/g, () => r.digit())); // keep "INV-", "AC-": they tell Claude what it is
         case "URL": return this.value(t, (r) => `https://${this.fakeDomain(host(t))}/p/` + Array.from({ length: 8 }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[r.int(0, 35)]).join(""));
         default: return this.value(t, (r) => r.pick(FAKE_COMPANIES) + (r.next() < 0.3 ? ` ${r.int(2, 99)}` : ""));
       }
@@ -334,6 +388,7 @@
   }
 
   function worthRemembering(e) {
+    if (e.kind === "MONEY" || e.kind === "PLACE" || e.kind === "ID") return false; // only hidden at the level that finds them
     const words = e.text.toLowerCase().split(/\s+/);
     if (e.kind !== "PERSON" || words.length > 1) return e.text.length >= 3;
     const w = words[0];
@@ -347,6 +402,19 @@
       else out += ch;
     }
     return out;
+  }
+  // Same currency and size, different number: "$40,000" -> "$63,000"-ish; restored only where Claude repeats it exactly
+  function fakeMoney(text, r) {
+    return text.replace(/\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+/, (num) => {
+      const lead = String(r.int(1, 9));
+      let first = true;
+      return num.replace(/\d/g, () => (first ? ((first = false), lead) : r.digit()));
+    });
+  }
+  // Keep the company's ending so the AI still knows what kind of organisation it is
+  function fakeOrg(text, r) {
+    const suffix = (text.match(new RegExp(`(?:&\\s*Co\\.?|${COMPANY_SUFFIX})$`)) || [""])[0];
+    return r.pick(FAKE_COMPANIES) + (suffix ? " " + suffix.replace(/^&\s*/, "& ") : "");
   }
   function fakeCard(text, r) {
     const n = text.replace(/\D/g, "").length;
@@ -433,7 +501,12 @@
     return JSON.parse(m[1]);
   }
 
-  const api = { Shield, detect, luhnOk, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening };
+  const LEVELS = {
+    1: { name: "Basic", hides: "People and contact details: names, emails, phone numbers, IDs, card numbers, links." },
+    2: { name: "Standard", hides: "Also companies, street addresses and account, invoice or order numbers." },
+    3: { name: "Strict", hides: "Also places (cities, countries) and money amounts. Claude's time zones, distances and sums may be wrong." },
+  };
+  const api = { Shield, detect, luhnOk, LEVELS, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PiiVeil = api;
 })(typeof self !== "undefined" ? self : this);

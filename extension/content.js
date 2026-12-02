@@ -5,7 +5,7 @@
  */
 (() => {
   "use strict";
-  const { Shield, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening } = window.PiiVeil;
+  const { Shield, LEVELS, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening } = window.PiiVeil;
   const LOG = (...a) => console.debug("[pii-veil]", ...a);
 
   let shield = new Shield();  // the CURRENT chat's real <-> fake list
@@ -19,13 +19,14 @@
   let legacy = null;          // list from version 0.1 (one list for all chats)
   let currentKey = null;
   let lastBackup = "";        // when the cheatsheet was last exported
+  let level = 2;              // privacy level: 1 Basic, 2 Standard, 3 Strict
   let llm = { on: false, url: "http://127.0.0.1:11434", model: "qwen2.5:3b" }; // local AI (Ollama)
   let chatTitle = "";         // real title of the current chat (for the cheatsheet)
   const cache = new Map();    // chatId -> Shield, for sidebar titles
 
   // ------------------------------------------------------------ storage
   const store = chrome.storage.local;
-  const ready = store.get(["veilChats", "veilKnown", "veilLegacy", "veilState", "veilNames", "veilEnabled", "veilLastBackup", "veilLlm"]).then((d) => {
+  const ready = store.get(["veilChats", "veilKnown", "veilLegacy", "veilState", "veilNames", "veilEnabled", "veilLastBackup", "veilLlm", "veilLevel"]).then((d) => {
     chats = d.veilChats || {};
     known = d.veilKnown || {};
     legacy = d.veilLegacy || d.veilState || null;       // migrate the old single list
@@ -34,6 +35,7 @@
     enabled = d.veilEnabled !== false;
     lastBackup = d.veilLastBackup || "";
     llm = Object.assign(llm, d.veilLlm || {});
+    level = [1, 2, 3].includes(d.veilLevel) ? d.veilLevel : 2;
     loaded = true;
     switchChat(true);
   });
@@ -49,7 +51,7 @@
     }
     if (!alive()) return;
     try {
-      store.set({ veilChats: chats, veilKnown: known, veilNames: names, veilEnabled: enabled, veilLlm: llm }).catch((e) => LOG("save failed", e));
+      store.set({ veilChats: chats, veilKnown: known, veilNames: names, veilEnabled: enabled, veilLlm: llm, veilLevel: level }).catch((e) => LOG("save failed", e));
     } catch (e) { LOG("save failed", e); }
   }
 
@@ -86,7 +88,7 @@
   // mask with this chat's fakes, but detect names found in ANY chat
   function maskText(text, found) {
     shield.known = Object.assign({}, known, shield.known);
-    const res = shield.mask(text, names, found);
+    const res = shield.mask(text, names, found, level);
     Object.assign(known, shield.known);
     return res;
   }
@@ -450,6 +452,11 @@
       font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
     .badge.off { background: #f4f4f5; color: #71717a; border-color: #d4d4d8; }
     .badge.view { background: #fef3c7; color: #92400e; border-color: #fcd34d; }
+    .levels { display: flex; border: 1px solid #d4d4d8; border-radius: 8px; overflow: hidden; }
+    .lvl { flex: 1; border: none; border-radius: 0; padding: 6px 0; background: #fff; color: #52525b; }
+    .lvl + .lvl { border-left: 1px solid #d4d4d8; }
+    .lvl.on { background: #4f46e5; color: #fff; font-weight: 600; }
+    #levelText.strict { color: #92400e; }
     .viewrow { margin: 10px 0 4px; padding: 10px; border: 1px solid #e4e4e7; border-radius: 10px; background: #fafafa; }
     .viewrow .sub { margin: 2px 0 0; font-size: 12px; }
     .switch:disabled { opacity: .4; cursor: not-allowed; }
@@ -504,6 +511,13 @@
     </div>
     <section id="tab-protect">
       <p class="sub">Claude only receives fake names and details. You see the real ones.</p>
+      <h4>Privacy level</h4>
+      <div class="levels" role="radiogroup">
+        <button class="lvl" data-level="1" role="radio">Basic</button>
+        <button class="lvl" data-level="2" role="radio">Standard</button>
+        <button class="lvl" data-level="3" role="radio">Strict</button>
+      </div>
+      <p class="sub" id="levelText" style="margin-top:6px"></p>
       <div class="row viewrow"><div><b>👁 Show the chat as Claude sees it</b><br><span class="sub">Every message, title and draft with the names Claude actually got.</span></div>
         <button class="switch" id="viewToggle" title="Show the chat as Claude sees it"></button></div>
       <h4>What Claude saw (last message)</h4>
@@ -571,6 +585,10 @@
     $(id).value = ""; $(id).type = "password"; $(id).classList.remove("shown");
   }) || ui.querySelectorAll(".eye").forEach((b) => b.classList.remove("on"));
 
+  ui.querySelectorAll(".lvl").forEach((b) => (b.onclick = () => {
+    level = +b.dataset.level; save(); render();
+    toast(`Privacy level: ${LEVELS[level].name}. Applies to your next messages.`);
+  }));
   $("viewToggle").onclick = () => { if (enabled) showClaudeView(!claudeView); };
 
   // ---- local AI tab
@@ -684,6 +702,11 @@
   };
 
   function render() {
+    if ($("levelText")) {
+      ui.querySelectorAll(".lvl").forEach((b) => { const on = +b.dataset.level === level; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
+      $("levelText").textContent = LEVELS[level].hides;
+      $("levelText").className = "sub" + (level === 3 ? " strict" : "");
+    }
     if ($("aiToggle")) {
       $("aiToggle").className = "switch" + (llm.on ? " on" : "");
       if (ui.activeElement !== $("aiModel")) $("aiModel").value = llm.model;
