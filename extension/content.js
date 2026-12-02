@@ -484,6 +484,13 @@
     if (real !== txt) { e.clipboardData.setData("text/plain", real); e.preventDefault(); }
   }, true);
 
+  // Claude's own "Copy" buttons: clipboard-bridge.js (in the page) asks us for the real text
+  window.addEventListener("message", (e) => {
+    if (e.source !== window || !e.data || typeof e.data.piiVeilAsk !== "string" || !Array.isArray(e.data.texts)) return;
+    const texts = e.data.texts.map((t) => { t = String(t); try { return enabled ? shield.unmask(t) : t; } catch (_) { return t; } });
+    window.postMessage({ piiVeilReply: e.data.piiVeilAsk, texts }, location.origin);
+  });
+
   // ------------------------------------------------------------ files / images warning
   const warnFiles = () => toast("⚠️ pii-veil can't check files or images yet. Anything inside them goes to Claude unmasked.", true);
   window.addEventListener("change", (e) => { if (enabled && e.target.type === "file" && e.target.files && e.target.files.length) warnFiles(); }, true);
