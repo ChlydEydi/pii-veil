@@ -98,8 +98,10 @@
   const WORD_RE = /\b[A-Za-z][A-Za-z'-]*\b/g;
   // Level 2: companies, street addresses, account / invoice / order numbers
   const ORG_RE = new RegExp(`\\b(?:[A-Z][A-Za-z0-9'-]+\\s+){0,3}(?:[A-Z][A-Za-z0-9'-]+\\s*&\\s*Co\\.?|[A-Z][A-Za-z0-9'-]+\\s+${COMPANY_SUFFIX})(?![A-Za-z])`, "g");
-  const ADDRESS_RE = /\b\d{1,5}[A-Z]?\s+(?:[A-Z][a-z]+\s+){1,3}(?:Road|Rd|Street|St|Avenue|Ave|Lane|Ln|Drive|Dr|Boulevard|Blvd|Way|Crescent|Cres|Close|Place|Walk|Terrace|Jalan|Lorong)\b\.?(?:,?\s*#\d{1,3}-\d{1,4})?(?:,?\s*(?:Singapore|S)\s*\(?\d{6}\)?)?/g;
+  const ADDRESS_RE = /\b\d{1,5}[A-Z]?\s+(?:[A-Z][a-z]+\s+){1,3}(?:(?:Road|Street|Avenue|Lane|Drive|Boulevard|Way|Crescent|Close|Place|Walk|Terrace|Jalan|Lorong)\b|(?:Rd|St|Ave|Ln|Dr|Blvd|Cres)\b\.?)(?:,?\s*#\d{1,3}-\d{1,4})?(?:,?\s*(?:Singapore|S)\s*\(?\d{6}\)?)?/g;
   const ID_RE = /\b[A-Z]{2,5}-\d[\d-]{2,}\b|#\d{4,}\b/g;
+  // A plain number after a word that says what it is: "order 48213", "invoice no. 2024031", "ticket #5521"
+  const LABELLED_ID_RE = /\b(?:order|invoice|inv|account|acct|a\/c|ticket|case|ref|reference|booking|tracking|shipment|parcel|policy|claim|member|membership|customer|cust|receipt|transaction|txn|po|quote|quotation|contract|loan|application|ref)(?:\s*(?:no\.?|number|num|id|#))?[\s:#.-]*(\d[\d-]{2,}\d)\b/gi;
   // Level 3: money with a currency, and places
   const MONEY_RE = /(?:\b(?:SGD|USD|HKD|MYR|RM|EUR|GBP|JPY|RMB|CNY|PHP|AUD)\s?|(?:S\$|US\$|HK\$|A\$|\$|€|£|¥|₱))\d{1,3}(?:,\d{3})*(?:\.\d+)?(?:\s?(?:k|K|m|M|million|bn|billion)\b)?|\b\d{1,3}(?:,\d{3})+(?:\.\d+)?\s?(?:SGD|USD|HKD|MYR|EUR|GBP|dollars)\b/g;
   const PLACE_RE = new RegExp(`(?<![\\w@.])(?:${PLACES.map((p) => p.replace(/ /g, "\\s+")).join("|")})(?![\\w])`, "g");
@@ -145,6 +147,7 @@
       });
       all(ADDRESS_RE, (m) => push(m.index, m.index + m[0].length, "ADDRESS"));
       all(ID_RE, (m) => push(m.index, m.index + m[0].length, "ID"));
+      all(LABELLED_ID_RE, (m) => { const e = m.index + m[0].length; push(e - m[1].length, e, "ID"); });
     }
     if (level >= 3) {
       all(MONEY_RE, (m) => push(m.index, m.index + m[0].length, "MONEY"));
