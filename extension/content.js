@@ -92,6 +92,7 @@
     if (key === currentKey && !force) return;
     chatTitle = (chats[key] || {}).title || "";
     titleAtSwitch = document.title; // the tab may still show the previous chat's title for a moment
+    if (key !== "new") openChats.add(key);
     switchedAt = Date.now();
     if (currentKey === "new" && key !== "new" && shield.mapping().length) {
       // the new chat just got its id: keep the list we used for its first message
@@ -541,6 +542,7 @@
     details.chat summary .n { font-weight: 400; color: #71717a; }
     details.chat.here { border-color: #a5b4fc; background: #eef2ff; }
     .herebadge { font-size: 10px; font-weight: 600; color: #3730a3; background: #e0e7ff; border-radius: 999px; padding: 1px 7px; margin-left: 2px; }
+    .allbtns { margin: 0 0 2px; } button.mini { font-size: 11px; padding: 2px 8px; }
     details.chat .meta { font-size: 11px; color: #71717a; margin: 0 0 4px; }
     button.forgetchat { border: none; background: none; padding: 0; font-size: 11px; color: #b91c1c; cursor: pointer; }
     button.forgetchat.armed { font-weight: 600; text-decoration: underline; }
@@ -617,6 +619,7 @@
       <h4>All chats</h4>
       <p class="sub" id="allSummary"></p>
       <input type="search" id="allSearch" class="field search" placeholder="Search all chats, e.g. a name or company…">
+      <div class="row allbtns"><span></span><span><button id="expandAll" class="mini">▾ Expand all</button> <button id="collapseAll" class="mini">▸ Collapse all</button></span></div>
       <div id="allChats"></div>
       <p class="sub">Your real ↔ fake lists live only in this browser. Export an encrypted cheatsheet so you can restore the real names on another computer. <span id="lastBackup"></span></p>
       <h4>Export</h4>
@@ -656,7 +659,16 @@
   }) || ui.querySelectorAll(".eye").forEach((b) => b.classList.remove("on"));
 
   $("mapSearch").oninput = () => render();
-  $("allSearch").oninput = () => renderAllChats();
+  $("allSearch").oninput = () => {
+    // searching opens the chats that match; clearing goes back to just the open chat
+    openChats.clear();
+    renderAllChats();
+    if ($("allSearch").value.trim()) shownIds.forEach((id) => openChats.add(id));
+    else if (currentKey) openChats.add(currentKey);
+    renderAllChats();
+  };
+  $("expandAll").onclick = () => { shownIds.forEach((id) => openChats.add(id)); renderAllChats(); };
+  $("collapseAll").onclick = () => { openChats.clear(); renderAllChats(); };
 
   ui.querySelectorAll(".lvl").forEach((b) => (b.onclick = () => {
     level = +b.dataset.level; save(); render();
@@ -895,10 +907,11 @@
     const lq = q.trim().toLowerCase();
     const match = (c) => !lq || c.title.toLowerCase().includes(lq) || c.rows.some((r) => (r.real + " " + r.fake).toLowerCase().includes(lq));
     const shown = withItems.filter(match);
+    shownIds = shown.map((c) => c.id || "legacy");
     const html = shown.length ? shown.map((c) => {
       const titleHit = !!lq && c.title.toLowerCase().includes(lq); // title matched: show the whole chat, still highlight
       const here = c.id && c.id === currentKey;
-      const isOpen = lq || here || openChats.has(c.id || "legacy");
+      const isOpen = openChats.has(c.id || "legacy");
       return `<details class="chat${here ? " here" : ""}" data-id="${escHtml(c.id || "legacy")}"${isOpen ? " open" : ""}><summary>${markText(c.title, q)} <span class="n">· ${c.rows.length}</span>` +
         (here ? ' <span class="herebadge">● This chat</span>'
           : c.id ? ` <a class="open" href="https://claude.ai/chat/${encodeURIComponent(c.id)}" target="_self">open ↗</a>` : "") + "</summary>" +
@@ -915,6 +928,7 @@
     wireForgetChat();
   }
   let lastAllHtml = "";
+  let shownIds = [];
 
   const escHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
