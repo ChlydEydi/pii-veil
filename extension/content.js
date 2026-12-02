@@ -21,7 +21,9 @@
   let lastBackup = "";        // when the cheatsheet was last exported
   let level = 2;              // privacy level: 1 Basic, 2 Standard, 3 Strict
   let llm = { on: false, url: "http://127.0.0.1:11434", model: "qwen2.5:3b" }; // local AI (Ollama)
-  let chatTitle = "";         // real title of the current chat (for the cheatsheet)
+  let chatTitle = "";
+  let titleAtSwitch = "";     // tab title when we switched chats; not this chat's title yet
+  let switchedAt = 0;         // real title of the current chat (for the cheatsheet)
   const cache = new Map();    // chatId -> Shield, for sidebar titles
 
   // ------------------------------------------------------------ storage
@@ -64,6 +66,8 @@
     const key = chatKey();
     if (key === currentKey && !force) return;
     chatTitle = (chats[key] || {}).title || "";
+    titleAtSwitch = document.title; // the tab may still show the previous chat's title for a moment
+    switchedAt = Date.now();
     if (currentKey === "new" && key !== "new" && shield.mapping().length) {
       // the new chat just got its id: keep the list we used for its first message
       currentKey = key;
@@ -362,7 +366,8 @@
       const t = shield.unmask(document.title);
       if (t !== document.title) { fakeTitle = document.title; document.title = t; }
       const title = t.replace(/\s*[-–]\s*Claude\s*$/, "").trim();
-      if (currentKey && currentKey !== "new" && title && title !== chatTitle && !/^(new (chat|session)|claude)$/i.test(title)) {
+      const fresh = document.title !== titleAtSwitch || Date.now() - switchedAt > 3000;
+      if (fresh && currentKey && currentKey !== "new" && title && title !== chatTitle && !/^(new (chat|session)|claude)$/i.test(title)) {
         chatTitle = title; save();
       }
     }
@@ -781,14 +786,16 @@
     renderAllChats();
   }
   // Rows grouped by type; matching words highlighted; optional forget buttons.
-  function groupedHtml(rows, query, withForget) {
+  function groupedHtml(rows, query, withForget, showAll) {
     const q = (query || "").trim().toLowerCase();
-    const hit = (t) => !q || t.toLowerCase().includes(q);
+    const hit = (t) => showAll || !q || t.toLowerCase().includes(q);
     const mark = (t) => {
       const h = escHtml(t);
       if (!q) return h;
-      const i = t.toLowerCase().indexOf(q);
-      return i < 0 ? h : escHtml(t.slice(0, i)) + "<mark>" + escHtml(t.slice(i, i + q.length)) + "</mark>" + escHtml(t.slice(i + q.length));
+      // highlight every match, not just the first
+      let out = "", from = 0, low = t.toLowerCase(), i;
+      while ((i = low.indexOf(q, from)) >= 0) { out += escHtml(t.slice(from, i)) + "<mark>" + escHtml(t.slice(i, i + q.length)) + "</mark>"; from = i + q.length; }
+      return out + escHtml(t.slice(from));
     };
     const shown = rows.filter((r) => hit(r.real) || hit(r.fake));
     if (!shown.length) return '<span class="muted">' + (rows.length ? "No matches." : "Nothing hidden yet.") + "</span>";
@@ -800,6 +807,14 @@
         (withForget ? `<td class="x"><button class="forget" data-real="${escHtml(r.real)}" title="Forget this item">✕</button></td>` : "") +
         "</tr>").join("") + "</table>";
     }).join("");
+  }
+
+  function markText(t, query) {
+    const q = (query || "").trim().toLowerCase();
+    if (!q) return escHtml(t);
+    let out = "", from = 0, low = t.toLowerCase(), i;
+    while ((i = low.indexOf(q, from)) >= 0) { out += escHtml(t.slice(from, i)) + "<mark>" + escHtml(t.slice(i, i + q.length)) + "</mark>"; from = i + q.length; }
+    return out + escHtml(t.slice(from));
   }
 
   function renderAllChats() {
@@ -820,10 +835,10 @@
     const match = (c) => !lq || c.title.toLowerCase().includes(lq) || c.rows.some((r) => (r.real + " " + r.fake).toLowerCase().includes(lq));
     const shown = withItems.filter(match);
     $("allChats").innerHTML = shown.length ? shown.map((c) => {
-      const rowsQ = c.title.toLowerCase().includes(lq) ? "" : q; // title matched: show the whole chat
-      return `<details class="chat"${lq || c.id === currentKey ? " open" : ""}><summary>${escHtml(c.title)} <span class="n">· ${c.rows.length}</span>` +
+      const titleHit = !!lq && c.title.toLowerCase().includes(lq); // title matched: show the whole chat, still highlight
+      return `<details class="chat"${lq || c.id === currentKey ? " open" : ""}><summary>${markText(c.title, q)} <span class="n">· ${c.rows.length}</span>` +
         (c.id ? ` <a class="open" href="https://claude.ai/chat/${encodeURIComponent(c.id)}">open ↗</a>` : "") + "</summary>" +
-        groupedHtml(c.rows, rowsQ, false) + "</details>";
+        groupedHtml(c.rows, q, false, titleHit) + "</details>";
     }).join("") : (withItems.length ? '<span class="muted">No matches.</span>' : "");
   }
 
