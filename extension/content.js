@@ -528,6 +528,10 @@
     td.arrow { color: #a1a1aa; width: 16px; } td.fake { color: #3730a3; }
     td.x { width: 24px; text-align: right; } button.forget { border: none; background: none; color: #a1a1aa; padding: 0 4px; font-size: 12px; }
     button.forget:hover { color: #b91c1c; }
+    /* header and All-chats tools stay put while the panel scrolls */
+    .head { position: sticky; top: -14px; z-index: 3; background: #fff; margin: -14px -14px 0; padding: 14px 14px 0; }
+    .tools { position: sticky; top: var(--headH, 80px); z-index: 2; background: #fff; margin: 0 -14px; padding: 4px 14px 6px;
+      border-bottom: 1px solid #f4f4f5; }
     .tabs { display: flex; gap: 4px; margin: 10px 0 4px; border-bottom: 1px solid #e4e4e7; }
     .tab { border: none; background: none; border-radius: 0; padding: 6px 10px; font-size: 13px; color: #71717a; border-bottom: 2px solid transparent; margin-bottom: -1px; }
     .tab.active { color: #3730a3; border-bottom-color: #4f46e5; font-weight: 600; }
@@ -568,11 +572,13 @@
   </style>
   <div class="badge" id="badge"></div>
   <div class="panel" id="panel">
+    <div class="head" id="head">
     <div class="row"><h3>🛡 pii-veil</h3><button class="switch" id="toggle" title="Turn protection on/off"></button></div>
     <div class="tabs" role="tablist">
       <button class="tab active" role="tab" data-tab="protect">Protection</button>
       <button class="tab" role="tab" data-tab="ai">Local AI</button>
       <button class="tab" role="tab" data-tab="backup">Backup</button>
+    </div>
     </div>
     <section id="tab-protect">
       <p class="sub">Claude only receives fake names and details. You see the real ones.</p>
@@ -618,8 +624,10 @@
     <section id="tab-backup" hidden>
       <h4>All chats</h4>
       <p class="sub" id="allSummary"></p>
-      <input type="search" id="allSearch" class="field search" placeholder="Search all chats, e.g. a name or company…">
-      <div class="row allbtns"><span></span><span><button id="expandAll" class="mini">▾ Expand all</button> <button id="collapseAll" class="mini">▸ Collapse all</button></span></div>
+      <div class="tools" id="allTools">
+        <input type="search" id="allSearch" class="field search" placeholder="Search all chats, e.g. a name or company…">
+        <div class="row allbtns"><span></span><span><button id="expandAll" class="mini">▾ Expand all</button> <button id="collapseAll" class="mini">▸ Collapse all</button></span></div>
+      </div>
       <div id="allChats"></div>
       <p class="sub">Your real ↔ fake lists live only in this browser. Export an encrypted cheatsheet so you can restore the real names on another computer. <span id="lastBackup"></span></p>
       <h4>Export</h4>
@@ -712,6 +720,9 @@
     else toast("Local AI couldn't be turned on: see the Local AI tab.", true);
   };
   $("bannerBack").onclick = () => showClaudeView(false);
+
+  // the tools row sits right under the header, whatever height the header has
+  new ResizeObserver(() => $("panel").style.setProperty("--headH", ($("head").offsetHeight - 14) + "px")).observe($("head"));
 
   $("badge").onclick = () => { $("panel").classList.toggle("open"); render(); };
   $("toggle").onclick = () => { if (enabled && claudeView) showClaudeView(false); enabled = !enabled; save(); render(); toast(enabled ? "🛡 pii-veil is ON" : "pii-veil is OFF: messages go to Claude unmasked", !enabled); };
