@@ -35,6 +35,7 @@
     enabled = d.veilEnabled !== false;
     lastBackup = d.veilLastBackup || "";
     llm = Object.assign(llm, d.veilLlm || {});
+    setTimeout(warmUp, 1500); // let the page settle first
     level = [1, 2, 3].includes(d.veilLevel) ? d.veilLevel : 2;
     loaded = true;
     switchChat(true);
@@ -137,6 +138,20 @@
   function stop(e) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
 
   // Ask the local AI (via the background worker) what to hide. {ok, entities} or {ok:false, status, error}
+  // Load the model ahead of time (page open, switch turned on), so the first message isn't slow.
+  let warmState = "";   // "" | "loading" | "ready" | "failed"
+  let lastCheck = 0;    // seconds the last local-AI check took
+  function warmUp() {
+    if (!llm.on || warmState === "loading") return;
+    warmState = "loading"; render();
+    try {
+      chrome.runtime.sendMessage({ type: "llm-warm", url: llm.url, model: llm.model }, (res) => {
+        warmState = res && res.ok ? "ready" : "failed";
+        LOG("warm-up", res); render();
+      });
+    } catch (e) { warmState = "failed"; render(); }
+  }
+
   function askLocalAI(text) {
     return new Promise((resolve) => {
       try {
@@ -161,10 +176,14 @@
     try {
       if (!loaded) await ready;
       const original = composerText(c);
-      let found = [];
+      let found = [], took = "";
       if (llm.on) {
-        toast("🔎 Local AI is checking your message…", false, 0);
+        toast(warmState === "loading" ? "🔎 Local AI is loading the model, then checking (first time only)…" : "🔎 Local AI is checking your message…", false, 0);
+        const t0 = performance.now();
         const res = await askLocalAI(original);
+        lastCheck = (performance.now() - t0) / 1000;
+        took = ` · checked in ${lastCheck.toFixed(1)} s`;
+        if (res.ok) warmState = "ready";
         if (!res.ok) { toast(localAIProblem(res), true); LOG("local AI", res); return; }
         if (composerText(composer() || c) !== original) { toast("Your message changed while it was being checked. Press Enter again.", true); return; }
         found = res.entities;
@@ -187,8 +206,9 @@
         lastSent = now;
         save();
         render();
-        toast(`🛡 Hid ${entities.length} item${entities.length > 1 ? "s" : ""} before sending to Claude`);
+        toast(`🛡 Hid ${entities.length} item${entities.length > 1 ? "s" : ""} before sending to Claude${took}`);
       } else {
+        if (took) toast(`🛡 Nothing to hide${took}`);
         lastSent = original;
         save();
         render();
@@ -540,6 +560,7 @@
       <input type="text" id="aiUrl" class="field" spellcheck="false">
       <div class="row" style="margin-top:8px"><button id="aiTest">Test connection</button><button id="aiSave">Save</button></div>
       <p class="sub" id="aiStatus" style="margin-top:8px"></p>
+      <p class="sub" id="aiSpeed"></p>
       <div id="aiFix" class="fix" hidden><b>One-time fix:</b> Ollama only accepts requests from apps it trusts.
         In Command Prompt run:<pre>setx OLLAMA_ORIGINS "chrome-extension://*"</pre>
         then quit Ollama (right-click its icon near the clock → Quit) and open it again.</div>
@@ -622,8 +643,8 @@
     save(); render(); toast("Saved local AI settings");
   };
   $("aiToggle").onclick = async () => {
-    if (llm.on) { llm.on = false; save(); render(); return toast("Local AI is off: built-in rules only"); }
-    if (await testLocalAI()) { llm.on = true; save(); render(); toast("🤖 Local AI is on: it checks each message before it's sent"); }
+    if (llm.on) { llm.on = false; warmState = ""; save(); render(); return toast("Local AI is off: built-in rules only"); }
+    if (await testLocalAI()) { llm.on = true; save(); render(); warmUp(); toast("🤖 Local AI is on: it checks each message before it's sent"); }
     else toast("Local AI couldn't be turned on: see the Local AI tab.", true);
   };
   $("bannerBack").onclick = () => showClaudeView(false);
@@ -706,6 +727,10 @@
       ui.querySelectorAll(".lvl").forEach((b) => { const on = +b.dataset.level === level; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
       $("levelText").textContent = LEVELS[level].hides;
       $("levelText").className = "sub" + (level === 3 ? " strict" : "");
+    }
+    if ($("aiSpeed")) {
+      const w = { loading: "⏳ Loading the model…", ready: "✅ Model loaded, stays ready for 30 minutes after each use.", failed: "⚠️ Couldn't load the model in advance." }[warmState] || "";
+      $("aiSpeed").textContent = llm.on ? [w, lastCheck ? `Last check took ${lastCheck.toFixed(1)} s.` : ""].filter(Boolean).join(" ") : "";
     }
     if ($("aiToggle")) {
       $("aiToggle").className = "switch" + (llm.on ? " on" : "");

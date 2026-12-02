@@ -56,7 +56,9 @@ account numbers. Your message never leaves your computer for this check.
 2. In Command Prompt: `ollama pull qwen2.5:3b` (about 2 GB, once).
 3. pii-veil panel → **Local AI** tab → **Test connection** → turn the switch on.
 
-Each message then takes a few seconds longer. If the local AI is on but not running,
+Each message then takes a few seconds longer; the toast shows how long each check took
+("checked in 4.2 s"). pii-veil loads the model when claude.ai opens and keeps it loaded for
+30 minutes after each use, so only the very first check after a long break is slow. If the local AI is on but not running,
 **the message is not sent** (it stays in the box) and pii-veil tells you why; turn the
 switch off to use the built-in rules only. Names it finds are remembered for the rest of
 that chat, also with the local AI off.
