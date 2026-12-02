@@ -88,7 +88,7 @@
     billing hr careers team office`));
 
   // ---------------------------------------------------------------- patterns
-  const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+  const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@{1,2}[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g; // "@@" too: a typo is still an address
   const URL_RE = /\bhttps?:\/\/[^\s<>"')]+/gi;
   const IPV4_RE = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
   const NRIC_RE = /\b[STFGM]\d{7}[A-Z]\b/g;
@@ -170,7 +170,9 @@
     }
     for (const [known, kind] of Object.entries(opts.known || {})) {
       if (!/\s/.test(known) && COMMON_WORDS.has(known.toLowerCase())) continue; // e.g. "cc" saved by an older version
-      all(new RegExp(`(?<![\\w@.])${esc(known)}(?![\\w@])`, "gi"), (m) => push(m.index, m.index + m[0].length, kind));
+      const k2 = kind === "ADDRESS" && !/\d/.test(known) ? "PLACE" : kind; // "london" saved as an address by 0.6
+      if (!allowed.has(k2) && !["PERSON", "EMAIL", "PHONE"].includes(k2)) continue;
+      all(new RegExp(`(?<![\\w@.])${esc(known)}(?![\\w@])`, "gi"), (m) => push(m.index, m.index + m[0].length, k2));
     }
     all(EMAIL_RE, (m) => push(m.index, m.index + m[0].length, "EMAIL"));
     all(URL_RE, (m) => push(m.index, m.index + m[0].replace(/[.,;:!?]+$/, "").length, "URL"));
@@ -338,6 +340,16 @@
     reversePairs() {
       const pairs = [];
       for (const [t, m] of Object.entries(this.tables)) for (const [k, f] of Object.entries(m)) pairs.push([f, this.originals[`${t}:${k}`] || k]);
+      const have = new Set(pairs.map(([f]) => f.toLowerCase()));
+      for (const [k, f] of Object.entries(this.tables.domain)) {
+        const fb = f.split(".")[0], label = k.split(".")[0];
+        if (have.has(fb)) continue;
+        let real = null;
+        for (const [ok, of] of Object.entries(this.tables.value))
+          if (this.kinds[`value:${ok}`] === "ORG" && of.split(/\s+/)[0].toLowerCase() === fb) { real = stripSuffix(this.originals[`value:${ok}`] || ok); break; }
+        if (!real) real = label.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+        pairs.push([fb[0].toUpperCase() + fb.slice(1), real]); have.add(fb);
+      }
       return pairs.sort((a, b) => b[0].length - a[0].length);
     }
 
@@ -348,6 +360,7 @@
       if (this.tables[table][key]) return this.tables[table][key];
       let fake;
       for (let i = 0; i < 200; i++) {
+        this.tries = i;
         fake = make(this.r(table, key, i));
         const low = fake.toLowerCase();
         if (!this.used.has(low) && low !== key && !this.forbid.includes(low)) break;
@@ -370,7 +383,7 @@
         case "IP": return this.value(t, (r) => `203.0.113.${r.int(1, 254)}`);
         case "PLACE": return this.value(t, (r) => r.pick(FAKE_PLACES));
         case "MONEY": return this.value(t, (r) => fakeMoney(t, r));
-        case "ORG": return this.value(t, (r) => fakeOrg(t, r));
+        case "ORG": { const b = this.brandFor(t) || this.brandFor(stripSuffix(t)); return this.value(t, (r) => fakeOrg(t, r, this.tries === 0 && b ? b[0].toUpperCase() + b.slice(1) : null)); }
         case "ADDRESS": return this.value(t, (r) => `${r.int(2, 240)} ${r.pick(FAKE_LAST)} ${r.pick(["Road", "Street", "Avenue", "Lane", "Drive"])}`);
         case "ID": return this.value(t, (r) => t.replace(/[0-9]/g, () => r.digit())); // keep "INV-", "AC-": they tell Claude what it is
         case "URL": return this.value(t, (r) => `https://${this.fakeDomain(host(t))}/p/` + Array.from({ length: 8 }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[r.int(0, 35)]).join(""));
@@ -392,14 +405,29 @@
       return this.unique("first", this.remember("first", real), (r) => r.pick(pool));
     }
     fakeLast(real) { return this.unique("last", this.remember("last", real), (r) => r.pick(FAKE_LAST)); }
-    fakeDomain(real) { return this.unique("domain", this.remember("domain", real), (r) => r.pick(FAKE_DOMAINS)); }
+    // "acme.com.sg" -> "<fake brand>.com.sg": a real-looking ending, so Claude doesn't flag the
+    // address as fake; and the same brand as the company's fake when it is that company's domain.
+    fakeDomain(real) {
+      const key = this.remember("domain", real);
+      const labels = key.split("."), n = labels.length;
+      const ending = n > 2 && labels[n - 2].length <= 3 ? labels.slice(-2).join(".") : labels[n - 1];
+      const brand = this.brandFor(labels[0]);
+      return this.unique("domain", key, (r) => (brand && this.tries === 0 ? brand : r.pick(FAKE_COMPANIES).toLowerCase()) + "." + ending);
+    }
+    // The fake brand already used for this company (by its name or its domain), if any
+    brandFor(label) {
+      const sq = squash(label);
+      for (const [k, f] of Object.entries(this.tables.value)) if (this.kinds[`value:${k}`] === "ORG" && (squash(k) === sq || squash(stripSuffix(k)) === sq)) return f.split(/\s+/)[0].toLowerCase();
+      for (const [k, f] of Object.entries(this.tables.domain)) if (squash(k.split(".")[0]) === sq) return f.split(".")[0];
+      return null;
+    }
     fakeEmail(email) {
       const key = this.remember("value", email);
       if (this.tables.value[key]) return this.tables.value[key];
-      const at = email.lastIndexOf("@"), local = email.slice(0, at), domain = email.slice(at + 1);
+      const at = email.indexOf("@"), local = email.slice(0, at), ats = /^@+/.exec(email.slice(at))[0], domain = email.slice(at + ats.length);
       const fd = this.fakeDomain(domain);
       return this.unique("value", key, (r) => {
-        if (ROLE_MAILBOXES.has(local.toLowerCase())) return `${local}@${fd}`;
+        if (ROLE_MAILBOXES.has(local.toLowerCase())) return `${local}${ats}${fd}`;
         const l = local.split(/([._+-])/).map((p) => {
           if (!p || /^[._+-]$/.test(p)) return p;
           if (/^[A-Za-z]+$/.test(p)) {
@@ -410,7 +438,7 @@
           }
           return reshapeDigits(p, r, false);
         }).join("");
-        return `${l}@${fd}`;
+        return `${l}${ats}${fd}`;
       });
     }
   }
@@ -454,9 +482,9 @@
     });
   }
   // Keep the company's ending so the AI still knows what kind of organisation it is
-  function fakeOrg(text, r) {
+  function fakeOrg(text, r, brand) {
     const suffix = (text.match(new RegExp(`(?:&\\s*Co\\.?|${COMPANY_SUFFIX})$`)) || [""])[0];
-    return r.pick(FAKE_COMPANIES) + (suffix ? " " + suffix.replace(/^&\s*/, "& ") : "");
+    return (brand || r.pick(FAKE_COMPANIES)) + (suffix ? " " + suffix.replace(/^&\s*/, "& ") : "");
   }
   function fakeCard(text, r) {
     const n = text.replace(/\D/g, "").length;
@@ -466,6 +494,8 @@
     const digits = (body + ((10 - (total % 10)) % 10))[Symbol.iterator]();
     return text.replace(/\d/g, () => digits.next().value);
   }
+  const squash = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, "");
+  function stripSuffix(name) { return String(name).replace(new RegExp(`\\s*(?:&\\s*Co\\.?|${COMPANY_SUFFIX})$`, "i"), ""); }
   function host(url) { const m = /^https?:\/\/([^/:?#]+)/i.exec(url); return m ? m[1] : url; }
 
   // ---------------------------------------------------------------- cheatsheet (backup)
