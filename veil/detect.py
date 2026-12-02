@@ -80,7 +80,7 @@ saturday sunday jan feb mar apr jun jul aug sep sept oct nov dec
 i me my mine you your yours he him his she her hers it its we us our they
 them their this that these those who whom whose what which when where why how
 all any both each every few many more most other some such own same
-lol haha hahaha lmao omg btw fyi asap eta np ty cc bcc fw fwd re attn pic eod cob tbc tbd ps nb
+lol haha hahaha lmao omg btw fyi asap eta np ty cc bcc fw fwd re attn pic eod cob tbc tbd ps nb met meet meets meeting joined join visited visit spoke speak talked talk discussed discuss designer manager boss colleague client customer friend partner wife husband mum mom dad brother sister son daughter uncle aunt cousin intern engineer developer director staff
 mr mrs ms dr sir madam team guys everyone all
 green white brown black gray grey red blue young long king hill wood bell
 price cook ward rose may will well good bad new old big small first last next
@@ -235,19 +235,27 @@ class LocalLLMDetector:
 
 def _extend_name(text: str, start: int, end: int) -> tuple[int, int]:
     """Small models often return half a name ("chlyde" of "chlyde iza").
-    Grow the match by one neighbouring word on each side when that word is
-    not an ordinary word, so the rest of the name is hidden too."""
+    Take the next word too, or the word before, when it has the same
+    capitalisation. A name that already has two words is left alone,
+    and ordinary words ("met", "designer") are never swallowed."""
+    if " " in text[start:end].strip():
+        return start, end
     words = list(WORD_RE.finditer(text))
+    me = text[start:end]
+
+    def cap(w: str) -> bool:
+        return w[:1].isupper()
 
     def name_like(m: re.Match) -> bool:
         w = m.group()
         return w.isalpha() and len(w) >= 2 and w.lower() not in COMMON_WORDS
 
     after = next((m for m in words if m.start() >= end), None)
-    if after and text[end:after.start()].strip(" ") == "" and name_like(after):
+    if after and text[end:after.start()].strip(" ") == "" and name_like(after) and cap(after.group()) == cap(me):
         end = after.end()
     before = next((m for m in reversed(words) if m.end() <= start), None)
-    if before and text[before.end():start].strip(" ") == "" and name_like(before):
+    if (before and text[before.end():start].strip(" ") == "" and name_like(before)
+            and cap(before.group()) == cap(me)):
         start = before.start()
     return start, end
 

@@ -78,7 +78,7 @@
     saturday sunday jan feb mar apr jun jul aug sep sept oct nov dec i me my mine you your yours he him
     his she her hers it its we us our they them their this that these those who whom whose what which
     when where why how all any both each every few many more most other some such own same lol haha
-    hahaha lmao omg btw fyi asap eta np ty cc bcc fw fwd re attn pic eod cob tbc tbd ps nb mr mrs ms dr sir madam team guys everyone green white brown
+    hahaha lmao omg btw fyi asap eta np ty cc bcc fw fwd re attn pic eod cob tbc tbd ps nb met meet meets meeting joined join visited visit spoke speak talked talk discussed discuss designer manager boss colleague client customer friend partner wife husband mum mom dad brother sister son daughter uncle aunt cousin intern engineer developer director staff mr mrs ms dr sir madam team guys everyone green white brown
     black gray grey red blue young long king hill wood bell price cook ward well good bad new old big
     small first last next summarise summarize draft reply write`));
   const NOT_SURNAMES = new Set(W(`The And But For From To In On At Is Was Will Can Has Had Said Says
@@ -197,16 +197,21 @@
     return resolveOverlaps(found);
   }
 
-  // Small models often return half a name ("chlyde" of "chlyde iza"): take one
-  // neighbouring word on each side too, unless it's an ordinary word.
+  // Small models often return half a name ("chlyde" of "chlyde iza"): take the next word too,
+  // or the word before (same capitalisation, e.g. "chlyde" of "iza"). Never grow a
+  // name that already has two words, and never swallow an ordinary word ("met", "designer").
   function extendName(text, start, end) {
+    if (/\s/.test(text.slice(start, end).trim())) return [start, end];
     const words = []; WORD_RE.lastIndex = 0; let m;
     while ((m = WORD_RE.exec(text))) words.push(m);
+    const cap = (w) => w[0] !== w[0].toLowerCase();
     const nameLike = (w) => /^[A-Za-z]{2,}$/.test(w) && !COMMON_WORDS.has(w.toLowerCase());
+    const self = text.slice(start, end);
     const after = words.find((w) => w.index >= end);
-    if (after && onlySpaces(text.slice(end, after.index)) && nameLike(after[0])) end = after.index + after[0].length;
+    if (after && onlySpaces(text.slice(end, after.index)) && nameLike(after[0]) && cap(after[0]) === cap(self)) end = after.index + after[0].length;
     const before = [...words].reverse().find((w) => w.index + w[0].length <= start);
-    if (before && onlySpaces(text.slice(before.index + before[0].length, start)) && nameLike(before[0])) start = before.index;
+    if (before && onlySpaces(text.slice(before.index + before[0].length, start)) && nameLike(before[0]) &&
+        cap(before[0]) === cap(self)) start = before.index;
     return [start, end];
   }
 
