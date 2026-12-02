@@ -24,6 +24,8 @@
   let chatTitle = "";
   let titleAtSwitch = "";     // tab title when we switched chats; not this chat's title yet
   let switchedAt = 0;
+  let lastWritten = "";        // our own last save, so we don't react to it as if another tab wrote
+  const openChats = new Set(); // chats the user expanded in All chats (kept across redraws)
          // real title of the current chat (for the cheatsheet)
   const cache = new Map();    // chatId -> Shield, for sidebar titles
 
@@ -56,6 +58,7 @@
     }
     if (!alive()) return;
     try {
+      lastWritten = JSON.stringify(chats);
       store.set({ veilChats: chats, veilKnown: known, veilNames: names, veilEnabled: enabled, veilLlm: llm, veilLevel: level }).catch((e) => LOG("save failed", e));
     } catch (e) { LOG("save failed", e); }
   }
@@ -65,6 +68,8 @@
   try {
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== "local" || !loaded) return;
+      const fromHere = changes.veilChats && JSON.stringify(changes.veilChats.newValue || {}) === lastWritten;
+      if (fromHere || !Object.keys(changes).some((k) => ["veilChats", "veilNames", "veilKnown"].includes(k))) return;
       if (changes.veilChats) {
         const theirs = changes.veilChats.newValue || {};
         const mine = currentKey && currentKey !== "new" ? chats[currentKey] : null;
@@ -849,6 +854,10 @@
   }
   let armedChat = "";
   function wireForgetChat() {
+    $("allChats").querySelectorAll("a.open").forEach((a) => (a.onclick = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      location.assign(a.href); // claude.ai loads the chat; pii-veil follows
+    }));
     $("allChats").querySelectorAll("button.forgetchat").forEach((b) => (b.onclick = (e) => {
       e.preventDefault();
       const id = b.dataset.id;
@@ -856,22 +865,23 @@
         armedChat = id;
         b.textContent = "Click again: delete its real names for good";
         b.classList.add("armed");
-        setTimeout(() => { if (armedChat === id) { armedChat = ""; renderAllChats(); } }, 4000);
+        setTimeout(() => { if (armedChat === id) { armedChat = ""; lastAllHtml = ""; renderAllChats(); } }, 4000);
         return;
       }
       armedChat = "";
       const title = (chats[id] || {}).title || "this chat";
-      delete chats[id]; cache.delete(id);
-      save(); renderAllChats(); render();
+      delete chats[id]; cache.delete(id); openChats.delete(id);
+      save(); lastAllHtml = ""; renderAllChats(); render();
       toast(`Forgot "${title}". If you open it again, it will show the fake names.`);
     }));
   }
 
   function renderAllChats() {
     if (!$("allChats") || $("tab-backup").hidden) return;
-    save(); // include the open chat as it is now
     const q = $("allSearch").value;
-    const list = Object.entries(chats).map(([id, c]) => ({
+    const all = Object.assign({}, chats);
+    if (currentKey && currentKey !== "new" && !all[currentKey] && shield.mapping().length) all[currentKey] = { title: chatTitle };
+    const list = Object.entries(all).map(([id, c]) => ({
       id, title: c.title || "Untitled chat", opened: c.opened || 0,
       rows: (id === currentKey ? shield : new Shield(JSON.parse(JSON.stringify(c.state)))).mappingDetailed(),
     }));
@@ -885,18 +895,26 @@
     const lq = q.trim().toLowerCase();
     const match = (c) => !lq || c.title.toLowerCase().includes(lq) || c.rows.some((r) => (r.real + " " + r.fake).toLowerCase().includes(lq));
     const shown = withItems.filter(match);
-    $("allChats").innerHTML = shown.length ? shown.map((c) => {
+    const html = shown.length ? shown.map((c) => {
       const titleHit = !!lq && c.title.toLowerCase().includes(lq); // title matched: show the whole chat, still highlight
       const here = c.id && c.id === currentKey;
-      return `<details class="chat${here ? " here" : ""}"${lq || here ? " open" : ""}><summary>${markText(c.title, q)} <span class="n">· ${c.rows.length}</span>` +
+      const isOpen = lq || here || openChats.has(c.id || "legacy");
+      return `<details class="chat${here ? " here" : ""}" data-id="${escHtml(c.id || "legacy")}"${isOpen ? " open" : ""}><summary>${markText(c.title, q)} <span class="n">· ${c.rows.length}</span>` +
         (here ? ' <span class="herebadge">● This chat</span>'
-          : c.id ? ` <a class="open" href="https://claude.ai/chat/${encodeURIComponent(c.id)}">open ↗</a>` : "") + "</summary>" +
+          : c.id ? ` <a class="open" href="https://claude.ai/chat/${encodeURIComponent(c.id)}" target="_self">open ↗</a>` : "") + "</summary>" +
         `<div class="meta">${here ? "Open now" : c.opened ? "Last opened " + ago(c.opened) : "Last opened: not recorded"}` +
         (c.id && !here ? ` · <button class="forgetchat" data-id="${escHtml(c.id)}">🗑 Forget this chat</button>` : "") + "</div>" +
         groupedHtml(c.rows, q, false, titleHit) + "</details>";
     }).join("") : (withItems.length ? '<span class="muted">No matches.</span>' : "");
+    if (html === lastAllHtml) return; // nothing changed: leave the list (and your clicks) alone
+    lastAllHtml = html;
+    $("allChats").innerHTML = html;
+    $("allChats").querySelectorAll("details.chat").forEach((d) => d.addEventListener("toggle", () => {
+      if (d.open) openChats.add(d.dataset.id); else openChats.delete(d.dataset.id);
+    }));
     wireForgetChat();
   }
+  let lastAllHtml = "";
 
   const escHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
