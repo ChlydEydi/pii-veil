@@ -154,7 +154,9 @@
     for (const it of opts.found || []) {
       const t = String(it.text || "").trim();
       if (t.length < 2 || (!t.includes(" ") && COMMON_WORDS.has(t.toLowerCase()))) continue;
-      const kind = it.kind === "ORG" ? "ORG" : it.kind === "ADDRESS" ? "ADDRESS" : it.kind === "ID" ? "ID" : "PERSON";
+      let kind = it.kind === "ORG" ? "ORG" : it.kind === "ADDRESS" ? "ADDRESS" : it.kind === "ID" ? "ID" : "PERSON";
+      // An "address" with no number (e.g. "London") is a place: hidden only at Strict, like the rules do
+      if (kind === "ADDRESS" && !/\d/.test(t)) kind = "PLACE";
       if (!allowed.has(kind)) continue; // e.g. Basic level: the local AI's companies stay visible
       all(new RegExp(`(?<!\\w)${esc(t)}(?!\\w)`, "gi"), (m) => {
         if (it.kind === "PERSON") { const [a, b] = extendName(text, m.index, m.index + m[0].length); push(a, b, "PERSON"); }
