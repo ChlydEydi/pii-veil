@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "pii-veil for Claude",
-  "version": "0.7.6",
+  "version": "0.7.7",
   "description": "Hides real names, emails, phone numbers and IDs from Claude with realistic fakes, and shows you the real ones in the answer.",
   "permissions": [
     "storage",
@@ -30,6 +30,7 @@
     }
   ],
   "host_permissions": [
+    "https://claude.ai/*",
     "http://127.0.0.1:11434/*",
     "http://localhost:11434/*"
   ],

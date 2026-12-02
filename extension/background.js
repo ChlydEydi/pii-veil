@@ -106,6 +106,20 @@ async function warm(url, model) {
   }
 }
 
+// Which claude.ai chats are open in other tabs? (Needs access to claude.ai tab addresses.)
+async function openChats(sender) {
+  try {
+    const tabs = await chrome.tabs.query({ url: "https://claude.ai/*" });
+    const me = sender && sender.tab ? sender.tab.id : -1;
+    return { ok: true, tabs: tabs.filter((t) => t.id !== me).map((t) => {
+      const m = /\/chat\/([0-9a-f-]{8,})/i.exec(t.url || t.pendingUrl || "");
+      return m ? { tabId: t.id, chat: m[1] } : null;
+    }).filter(Boolean) };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
 // Ollama rejects requests from browser extensions unless OLLAMA_ORIGINS is set.
 // Our own requests to the local AI don't need an Origin header, so drop it for them
 // (only requests from this extension's worker, tabId -1, to the local Ollama port).
@@ -130,6 +144,12 @@ if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage)
     if (msg && msg.type === "llm-status") { status(msg.url).then(reply); return true; }
     if (msg && msg.type === "llm-detect") { detect(msg.url, msg.model, msg.text).then(reply); return true; }
     if (msg && msg.type === "llm-warm") { warm(msg.url, msg.model).then(reply); return true; }
+    if (msg && msg.type === "open-chats") { openChats(_sender).then(reply); return true; }
+    if (msg && msg.type === "go-to-tab") {
+      chrome.tabs.update(msg.tabId, { active: true }).then((t) => chrome.windows.update(t.windowId, { focused: true }))
+        .then(() => reply({ ok: true }), (e) => reply({ ok: false, error: e.message }));
+      return true;
+    }
     return false;
   });
 }
