@@ -545,6 +545,10 @@
     details.chat summary { cursor: pointer; font-size: 12px; font-weight: 600; padding: 2px 0; }
     details.chat summary .n { font-weight: 400; color: #71717a; }
     details.chat.here { border-color: #a5b4fc; background: #eef2ff; }
+    details.chat.other { border-color: #c4b5fd; background: #faf5ff; }
+    .herebadge.other { color: #6b21a8; background: #f3e8ff; }
+    button.gotab { border: none; background: none; padding: 0; font-size: 11px; color: #6b21a8; cursor: pointer; }
+    .hint { color: #a1a1aa; }
     .herebadge { font-size: 10px; font-weight: 600; color: #3730a3; background: #e0e7ff; border-radius: 999px; padding: 1px 7px; margin-left: 2px; }
     .allbtns { margin: 0 0 2px; } button.mini { font-size: 11px; padding: 2px 8px; }
     details.chat .meta { font-size: 11px; color: #71717a; margin: 0 0 4px; }
@@ -654,6 +658,7 @@
     $("tab-backup").hidden = t.dataset.tab !== "backup";
     $("tab-ai").hidden = t.dataset.tab !== "ai";
     renderAllChats();
+    refreshElsewhere();
   }));
   ui.querySelectorAll(".eye").forEach((b) => (b.onclick = () => {
     const input = $(b.dataset.for), show = input.type === "password";
@@ -724,7 +729,7 @@
   // the tools row sits right under the header, whatever height the header has
   new ResizeObserver(() => $("panel").style.setProperty("--headH", ($("head").offsetHeight - 14) + "px")).observe($("head"));
 
-  $("badge").onclick = () => { $("panel").classList.toggle("open"); render(); };
+  $("badge").onclick = () => { $("panel").classList.toggle("open"); render(); refreshElsewhere(); };
   $("toggle").onclick = () => { if (enabled && claudeView) showClaudeView(false); enabled = !enabled; save(); render(); toast(enabled ? "🛡 pii-veil is ON" : "pii-veil is OFF: messages go to Claude unmasked", !enabled); };
   // ---- cheatsheet export / import
   const allData = () => {
@@ -877,6 +882,10 @@
   }
   let armedChat = "";
   function wireForgetChat() {
+    $("allChats").querySelectorAll("button.gotab").forEach((b) => (b.onclick = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      chrome.runtime.sendMessage({ type: "go-to-tab", tabId: +b.dataset.tab }, () => {});
+    }));
     $("allChats").querySelectorAll("a.open").forEach((a) => (a.onclick = (e) => {
       e.preventDefault(); e.stopPropagation();
       location.assign(a.href); // claude.ai loads the chat; pii-veil follows
@@ -922,12 +931,15 @@
     const html = shown.length ? shown.map((c) => {
       const titleHit = !!lq && c.title.toLowerCase().includes(lq); // title matched: show the whole chat, still highlight
       const here = c.id && c.id === currentKey;
+      const otherTab = c.id && !here ? elsewhere.get(c.id) : undefined;
       const isOpen = openChats.has(c.id || "legacy");
-      return `<details class="chat${here ? " here" : ""}" data-id="${escHtml(c.id || "legacy")}"${isOpen ? " open" : ""}><summary>${markText(c.title, q)} <span class="n">· ${c.rows.length}</span>` +
+      return `<details class="chat${here ? " here" : otherTab !== undefined ? " other" : ""}" data-id="${escHtml(c.id || "legacy")}"${isOpen ? " open" : ""}><summary>${markText(c.title, q)} <span class="n">· ${c.rows.length}</span>` +
         (here ? ' <span class="herebadge">● This chat</span>'
+          : otherTab !== undefined ? ` <span class="herebadge other">◐ Open in another tab</span> <button class="gotab" data-tab="${otherTab}">Go to tab ↗</button>`
           : c.id ? ` <a class="open" href="https://claude.ai/chat/${encodeURIComponent(c.id)}" target="_self">open ↗</a>` : "") + "</summary>" +
-        `<div class="meta">${here ? "Open now" : c.opened ? "Last opened " + ago(c.opened) : "Last opened: not recorded"}` +
-        (c.id && !here ? ` · <button class="forgetchat" data-id="${escHtml(c.id)}">🗑 Forget this chat</button>` : "") + "</div>" +
+        `<div class="meta">${here ? "Open now" : otherTab !== undefined ? "Open now in another tab" : c.opened ? "Last opened " + ago(c.opened) : "Last opened: not recorded"}` +
+        (c.id && !here && otherTab === undefined ? ` · <button class="forgetchat" data-id="${escHtml(c.id)}">🗑 Forget this chat</button>` : "") +
+        (otherTab !== undefined ? ' · <span class="hint">close that tab to forget this chat</span>' : "") + "</div>" +
         groupedHtml(c.rows, q, false, titleHit) + "</details>";
     }).join("") : (withItems.length ? '<span class="muted">No matches.</span>' : "");
     if (html === lastAllHtml) return; // nothing changed: leave the list (and your clicks) alone
@@ -940,6 +952,19 @@
   }
   let lastAllHtml = "";
   let shownIds = [];
+  let elsewhere = new Map(); // chat id -> tab id, for chats open in other claude.ai tabs
+  function refreshElsewhere() {
+    if (!$("allChats") || $("tab-backup").hidden || $("panel").className.indexOf("open") < 0) return;
+    try {
+      chrome.runtime.sendMessage({ type: "open-chats" }, (res) => {
+        if (!res || !res.ok) return;
+        const next = new Map(res.tabs.map((t) => [t.chat, t.tabId]));
+        const same = next.size === elsewhere.size && [...next].every(([k, v]) => elsewhere.get(k) === v);
+        if (!same) { elsewhere = next; renderAllChats(); }
+      });
+    } catch (e) { /* extension reloaded: ignore */ }
+  }
+  setInterval(refreshElsewhere, 2000);
 
   const escHtml = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
