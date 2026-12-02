@@ -78,7 +78,7 @@
     saturday sunday jan feb mar apr jun jul aug sep sept oct nov dec i me my mine you your yours he him
     his she her hers it its we us our they them their this that these those who whom whose what which
     when where why how all any both each every few many more most other some such own same lol haha
-    hahaha lmao omg btw fyi asap eta np ty mr mrs ms dr sir madam team guys everyone green white brown
+    hahaha lmao omg btw fyi asap eta np ty cc bcc fw fwd re attn pic eod cob tbc tbd ps nb mr mrs ms dr sir madam team guys everyone green white brown
     black gray grey red blue young long king hill wood bell price cook ward well good bad new old big
     small first last next summarise summarize draft reply write`));
   const NOT_SURNAMES = new Set(W(`The And But For From To In On At Is Was Will Can Has Had Said Says
@@ -152,7 +152,9 @@
     }
     // Found by the local AI: people (grown to the full name if it only gave half) and other items.
     for (const it of opts.found || []) {
-      const t = String(it.text || "").trim();
+      let t = String(it.text || "").trim();
+      // The local AI sometimes keeps a word next to the name ("cc Bernadette Okonkwo"): drop it
+      if (it.kind === "PERSON" || !it.kind) { const ws = t.split(/\s+/); while (ws.length > 1 && COMMON_WORDS.has(ws[0].toLowerCase())) ws.shift(); while (ws.length > 1 && COMMON_WORDS.has(ws[ws.length - 1].toLowerCase())) ws.pop(); t = ws.join(" "); }
       if (t.length < 2 || (!t.includes(" ") && COMMON_WORDS.has(t.toLowerCase()))) continue;
       let kind = it.kind === "ORG" ? "ORG" : it.kind === "ADDRESS" ? "ADDRESS" : it.kind === "ID" ? "ID" : "PERSON";
       // An "address" with no number (e.g. "London") is a place: hidden only at Strict, like the rules do
@@ -164,6 +166,7 @@
       });
     }
     for (const [known, kind] of Object.entries(opts.known || {})) {
+      if (!/\s/.test(known) && COMMON_WORDS.has(known.toLowerCase())) continue; // e.g. "cc" saved by an older version
       all(new RegExp(`(?<![\\w@.])${esc(known)}(?![\\w@])`, "gi"), (m) => push(m.index, m.index + m[0].length, kind));
     }
     all(EMAIL_RE, (m) => push(m.index, m.index + m[0].length, "EMAIL"));
