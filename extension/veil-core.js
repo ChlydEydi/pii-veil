@@ -220,6 +220,28 @@
     return [start, end];
   }
 
+  // "Kevin Ng (BrightPath) kevin.ng@brightpath.com": the email shows "BrightPath" is a company name,
+  // so hide it too (one or two words that spell the domain's name), even if nothing else caught it.
+  function withDomainCompanies(text, entities) {
+    const labels = new Set();
+    for (const e of entities) {
+      const m = e.kind === "EMAIL" ? /@+([^.@]+)\./.exec(e.text) : e.kind === "URL" ? /^https?:\/\/(?:www\.)?([^./:]+)\./i.exec(e.text) : null;
+      if (m && m[1].length >= 4) labels.add(m[1].toLowerCase().replace(/[^a-z0-9]/g, ""));
+    }
+    if (!labels.size) return entities;
+    const extra = [], words = []; WORD_RE.lastIndex = 0; let m;
+    while ((m = WORD_RE.exec(text))) words.push(m);
+    for (let i = 0; i < words.length; i++) for (let n = 1; n <= 3 && i + n <= words.length; n++) {
+      const start = words[i].index, last = words[i + n - 1], end = last.index + last[0].length;
+      const span = text.slice(start, end);
+      if (n > 1 && !/^[\w&]+(?:\s+(?:&\s+)?[\w&]+)*$/.test(span)) break;
+      if (!labels.has(span.toLowerCase().replace(/[^a-z0-9]/g, ""))) continue;
+      if (entities.some((e) => start < e.end && end > e.start)) continue;
+      extra.push({ start, end, kind: "ORG", text: span });
+    }
+    return extra.length ? resolveOverlaps(entities.concat(extra)) : entities;
+  }
+
   function resolveOverlaps(list) {
     const sorted = [...list].sort((a, b) => (b.end - b.start) - (a.end - a.start) || (PRIORITY[a.kind] ?? 9) - (PRIORITY[b.kind] ?? 9) || a.start - b.start);
     const taken = [];
@@ -265,7 +287,8 @@
         if (fakes.has(low)) return true;
         return e.kind === "PERSON" && low.split(/\s+/).every((w) => fakes.has(w));
       };
-      const entities = detect(text, { names: names || [], known: this.known, found: found || [], level: level || 2 }).filter((e) => !isFake(e));
+      let entities = detect(text, { names: names || [], known: this.known, found: found || [], level: level || 2 }).filter((e) => !isFake(e));
+      if ((level || 2) >= 2) entities = withDomainCompanies(text, entities);
       for (const e of entities) if (worthRemembering(e)) this.known[e.text.toLowerCase()] = e.kind;
       this.forbid = text.toLowerCase();
       let out = "", pos = 0;
@@ -383,7 +406,7 @@
         case "IP": return this.value(t, (r) => `203.0.113.${r.int(1, 254)}`);
         case "PLACE": return this.value(t, (r) => r.pick(FAKE_PLACES));
         case "MONEY": return this.value(t, (r) => fakeMoney(t, r));
-        case "ORG": { const b = this.brandFor(t) || this.brandFor(stripSuffix(t)); return this.value(t, (r) => fakeOrg(t, r, this.tries === 0 && b ? b[0].toUpperCase() + b.slice(1) : null)); }
+        case "ORG": { const b = this.brandFor(t) || this.brandFor(stripSuffix(t)); return this.value(t, (r) => fakeOrg(t, r, this.tries === 0 && b ? b[0].toUpperCase() + b.slice(1) : r.pick(this.freeBrands()))); }
         case "ADDRESS": return this.value(t, (r) => `${r.int(2, 240)} ${r.pick(FAKE_LAST)} ${r.pick(["Road", "Street", "Avenue", "Lane", "Drive"])}`);
         case "ID": return this.value(t, (r) => t.replace(/[0-9]/g, () => r.digit())); // keep "INV-", "AC-": they tell Claude what it is
         case "URL": return this.value(t, (r) => `https://${this.fakeDomain(host(t))}/p/` + Array.from({ length: 8 }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[r.int(0, 35)]).join(""));
@@ -412,7 +435,13 @@
       const labels = key.split("."), n = labels.length;
       const ending = n > 2 && labels[n - 2].length <= 3 ? labels.slice(-2).join(".") : labels[n - 1];
       const brand = this.brandFor(labels[0]);
-      return this.unique("domain", key, (r) => (brand && this.tries === 0 ? brand : r.pick(FAKE_COMPANIES).toLowerCase()) + "." + ending);
+      return this.unique("domain", key, (r) => (brand && this.tries === 0 ? brand : r.pick(this.freeBrands()).toLowerCase()) + "." + ending);
+    }
+    freeBrands() {
+      const taken = new Set([...Object.values(this.tables.domain).map((f) => f.split(".")[0]),
+        ...Object.entries(this.tables.value).filter(([k]) => this.kinds[`value:${k}`] === "ORG").map(([, f]) => f.split(/\s+/)[0].toLowerCase())]);
+      const free = FAKE_COMPANIES.filter((c) => !taken.has(c.toLowerCase()));
+      return free.length ? free : FAKE_COMPANIES;
     }
     // The fake brand already used for this company (by its name or its domain), if any
     brandFor(label) {
@@ -432,8 +461,10 @@
           if (!p || /^[._+-]$/.test(p)) return p;
           if (/^[A-Za-z]+$/.test(p)) {
             const lp = p.toLowerCase();
+            // reuse the fake this name already has, as a surname or a first name, before guessing
+            if (lp in this.tables.last) return this.fakeLast(p).toLowerCase();
             if (lp in this.tables.first || KNOWN_FIRST.has(lp)) return this.fakeFirst(p).toLowerCase();
-            if (lp in this.tables.last || p.length > 2) return this.fakeLast(p).toLowerCase();
+            if (p.length > 2) return this.fakeLast(p).toLowerCase();
             return Array.from(p, () => "abcdefghijklmnopqrstuvwxyz"[r.int(0, 25)]).join("");
           }
           return reshapeDigits(p, r, false);
