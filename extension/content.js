@@ -370,12 +370,21 @@
   // (Only these boxes: the chat box and "edit message" boxes stay fake-only.)
   const DRAFT_FIELDS = 'textarea[aria-label^="Draft" i], input[aria-label^="Draft" i]';
   let draftPause = false;
+  // Only once Claude has FINISHED writing the draft: changing the box mid-stream makes the
+  // card treat it as edited by you, and it stops taking Claude's text (the draft gets cut off).
+  const draftSeen = new WeakMap(); // box -> { v, since }
+  const claudeWriting = () => !!document.querySelector('button[aria-label*="stop" i], [data-is-streaming="true"]');
   function unmaskDraftFields() {
     if (!enabled || draftPause || claudeView || !shield.mapping().length) return;
+    const writing = claudeWriting();
     document.querySelectorAll(DRAFT_FIELDS).forEach((el) => {
       if (el === document.activeElement) return; // don't fight the user while typing
-      const v = el.value, real = shield.unmask(v);
+      const v = el.value, seen = draftSeen.get(el);
+      if (!seen || seen.v !== v) { draftSeen.set(el, { v, since: Date.now() }); return; }
+      if (writing || Date.now() - seen.since < 2000) return; // still being written
+      const real = shield.unmask(v);
       if (real === v) return;
+      draftSeen.set(el, { v: real, since: Date.now() });
       swapped.set(el, { fake: v, real });
       setBoxValue(el, real);
     });
