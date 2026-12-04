@@ -157,7 +157,7 @@
     for (const it of opts.found || []) {
       let t = String(it.text || "").trim();
       // The local AI sometimes keeps a word next to the name ("cc Bernadette Okonkwo"): drop it
-      if (it.kind === "PERSON" || !it.kind) { const ws = t.split(/\s+/); while (ws.length > 1 && COMMON_WORDS.has(ws[0].toLowerCase())) ws.shift(); while (ws.length > 1 && COMMON_WORDS.has(ws[ws.length - 1].toLowerCase())) ws.pop(); t = ws.join(" "); }
+      if (it.kind === "PERSON" || !it.kind) t = trimCommon(t);
       if (t.length < 2 || (!t.includes(" ") && COMMON_WORDS.has(t.toLowerCase()))) continue;
       let kind = it.kind === "ORG" ? "ORG" : it.kind === "ADDRESS" ? "ADDRESS" : it.kind === "ID" ? "ID" : "PERSON";
       // An "address" with no number (e.g. "London") is a place: hidden only at Strict, like the rules do
@@ -168,8 +168,9 @@
         else push(m.index, m.index + m[0].length, kind);
       });
     }
-    for (const [known, kind] of Object.entries(opts.known || {})) {
-      if (!/\s/.test(known) && COMMON_WORDS.has(known.toLowerCase())) continue; // e.g. "cc" saved by an older version
+    for (let [known, kind] of Object.entries(opts.known || {})) {
+      known = trimCommon(known); // e.g. "cc bernadette okonkwo" saved before 0.7.8 -> "bernadette okonkwo"
+      if (!known || (!/\s/.test(known) && COMMON_WORDS.has(known.toLowerCase()))) continue; // e.g. "cc" on its own
       const k2 = kind === "ADDRESS" && !/\d/.test(known) ? "PLACE" : kind; // "london" saved as an address by 0.6
       if (!allowed.has(k2) && !["PERSON", "EMAIL", "PHONE"].includes(k2)) continue;
       all(new RegExp(`(?<![\\w@.])${esc(known)}(?![\\w@])`, "gi"), (m) => push(m.index, m.index + m[0].length, k2));
@@ -240,6 +241,14 @@
       extra.push({ start, end, kind: "ORG", text: span });
     }
     return extra.length ? resolveOverlaps(entities.concat(extra)) : entities;
+  }
+
+  // Drop ordinary words at either end of a name ("cc Bernadette Okonkwo" -> "Bernadette Okonkwo")
+  function trimCommon(t) {
+    const ws = String(t).trim().split(/\s+/);
+    while (ws.length > 1 && COMMON_WORDS.has(ws[0].toLowerCase())) ws.shift();
+    while (ws.length > 1 && COMMON_WORDS.has(ws[ws.length - 1].toLowerCase())) ws.pop();
+    return ws.join(" ");
   }
 
   function resolveOverlaps(list) {
