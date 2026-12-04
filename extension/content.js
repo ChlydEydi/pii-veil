@@ -374,16 +374,41 @@
   // card treat it as edited by you, and it stops taking Claude's text (the draft gets cut off).
   const draftSeen = new WeakMap(); // box -> { v, since }
   const claudeWriting = () => !!document.querySelector('button[aria-label*="stop" i], [data-is-streaming="true"]');
+  // The whole draft card: the nearest box around a "Draft…" field that holds the card's own
+  // buttons ("Copy", "Use this version"…). Its subject line may carry another label, or none.
+  const CARD_BUTTON = /^(copy|use this version|reset changes|send via)/i;
+  function draftCard(el) {
+    let box = el.parentElement;
+    for (let i = 0; i < 8 && box && box !== document.body; i++, box = box.parentElement)
+      if ([...box.querySelectorAll("button")].some((b) => CARD_BUTTON.test((b.innerText || b.getAttribute("aria-label") || "").trim()))) return box;
+    return null;
+  }
+  function draftBoxes() {
+    const boxes = new Set(document.querySelectorAll(DRAFT_FIELDS));
+    for (const el of [...boxes]) {
+      const card = draftCard(el);
+      if (card) card.querySelectorAll('textarea, input:not([type]), input[type="text"], input[type="email"], [contenteditable="true"]').forEach((b) => boxes.add(b));
+    }
+    return [...boxes].filter((b) => !b.closest("#pii-veil-root"));
+  }
+  const boxValue = (el) => (el.isContentEditable ? el.innerText : el.value);
   function unmaskDraftFields() {
     if (!enabled || draftPause || claudeView || !shield.mapping().length) return;
     const writing = claudeWriting();
-    document.querySelectorAll(DRAFT_FIELDS).forEach((el) => {
-      if (el === document.activeElement) return; // don't fight the user while typing
-      const v = el.value, seen = draftSeen.get(el);
+    draftBoxes().forEach((el) => {
+      if (el === document.activeElement || el.contains(document.activeElement)) return; // don't fight the user while typing
+      const v = boxValue(el), seen = draftSeen.get(el);
       if (!seen || seen.v !== v) { draftSeen.set(el, { v, since: Date.now() }); return; }
       if (writing || Date.now() - seen.since < 2000) return; // still being written
       const real = shield.unmask(v);
       if (real === v) return;
+      if (el.isContentEditable) {
+        // swap word by word in its text, so the box keeps its own structure
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) { const t = walker.currentNode, r = shield.unmask(t.nodeValue); if (r !== t.nodeValue) { swapped.set(t, { fake: t.nodeValue, real: r }); t.nodeValue = r; } }
+        draftSeen.set(el, { v: boxValue(el), since: Date.now() });
+        return;
+      }
       draftSeen.set(el, { v: real, since: Date.now() });
       swapped.set(el, { fake: v, real });
       setBoxValue(el, real);
