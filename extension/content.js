@@ -379,21 +379,15 @@
   const CARD_BUTTON = /^(copy|use this version|reset changes|send via)/i;
   function draftCard(el) {
     let box = el.parentElement;
-    for (let i = 0; i < 14 && box && box !== document.body; i++, box = box.parentElement)
+    for (let i = 0; i < 8 && box && box !== document.body; i++, box = box.parentElement)
       if ([...box.querySelectorAll("button")].some((b) => CARD_BUTTON.test((b.innerText || b.getAttribute("aria-label") || "").trim()))) return box;
     return null;
   }
-  const loggedCards = new WeakSet();
   function draftBoxes() {
     const boxes = new Set(document.querySelectorAll(DRAFT_FIELDS));
     for (const el of [...boxes]) {
       const card = draftCard(el);
-      if (card && !loggedCards.has(card)) {
-        loggedCards.add(card);
-        console.info("[pii-veil] draft card fields:", [...card.querySelectorAll("input, textarea, [contenteditable]")].map((b) => `${b.tagName.toLowerCase()}[${b.getAttribute("aria-label") || b.getAttribute("placeholder") || b.getAttribute("contenteditable") || ""}]`).join(", ") || "none");
-      }
-      if (!card && !loggedCards.has(el)) { loggedCards.add(el); console.info("[pii-veil] draft card not found around", el.getAttribute("aria-label")); }
-      if (card) card.querySelectorAll('textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]), [contenteditable]:not([contenteditable="false"])').forEach((b) => boxes.add(b));
+      if (card) card.querySelectorAll('textarea, input:not([type]), input[type="text"], input[type="email"], [contenteditable="true"]').forEach((b) => boxes.add(b));
     }
     return [...boxes].filter((b) => !b.closest("#pii-veil-root"));
   }
