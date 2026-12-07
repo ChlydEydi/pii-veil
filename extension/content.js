@@ -5,7 +5,7 @@
  */
 (() => {
   "use strict";
-  const { Shield, LEVELS, GROUPS, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening } = window.PiiVeil;
+  const { Shield, isOrdinary, LEVELS, GROUPS, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening } = window.PiiVeil;
   const LOG = (...a) => console.debug("[pii-veil]", ...a);
 
   let shield = new Shield();  // the CURRENT chat's real <-> fake list
@@ -199,6 +199,65 @@
     return `⚠️ Not sent: local AI error (${res.error}).` + keep;
   }
 
+  // ------------------------------------------------------------ faster local-AI checks
+  // 1. Each line is checked once and the answer kept, so on Enter only new or changed lines go
+  //    to the local AI. 2. Lines with only ordinary words or names already known skip it.
+  // 3. While you type, finished lines are checked in the background (after a short pause), so
+  //    pressing Enter rarely has to wait. Anything not checked yet is still checked before sending.
+  const aiCache = new Map(); // "model|line" -> entities found in that line
+  const pieceKey = (p) => `${llm.model}|${p.trim().replace(/\s+/g, " ").toLowerCase()}`;
+  function splitPieces(text) {
+    const out = [];
+    for (const line of text.split(/\n+/)) {
+      const l = line.trim();
+      if (!l) continue;
+      if (l.length <= 300) { out.push(l); continue; }
+      // long line: split at sentence ends (not after Mr. / Dr. / etc.)
+      out.push(...l.split(/(?<!\b(?:Mr|Mrs|Ms|Dr|St|No|vs|etc|e\.g|i\.e))(?<=[.!?])\s+(?=[A-Z"(])/).map((x) => x.trim()).filter(Boolean));
+    }
+    return out;
+  }
+  const knownNames = () => Object.keys(Object.assign({}, known, shield.known));
+  async function checkWithLocalAI(text) {
+    const pieces = splitPieces(text), todo = [];
+    for (const p of pieces) {
+      const k = pieceKey(p);
+      if (aiCache.has(k) || todo.includes(p)) continue;
+      if (isOrdinary(p, knownNames())) { aiCache.set(k, []); continue; }
+      todo.push(p);
+    }
+    if (todo.length) {
+      const res = await askLocalAI(todo.join("\n"));
+      if (!res.ok) return res;
+      for (const p of todo) { const low = p.toLowerCase(); aiCache.set(pieceKey(p), res.entities.filter((e) => low.includes(e.text.toLowerCase()))); }
+      if (aiCache.size > 1000) for (const k of [...aiCache.keys()].slice(0, 300)) aiCache.delete(k);
+    }
+    const entities = [];
+    for (const p of pieces) entities.push(...(aiCache.get(pieceKey(p)) || []));
+    return { ok: true, entities, asked: todo.length };
+  }
+  let precheck = null, precheckAgain = false, precheckTimer = 0;
+  function schedulePrecheck() {
+    if (!enabled || !llm.on || !loaded) return;
+    clearTimeout(precheckTimer);
+    precheckTimer = setTimeout(runPrecheck, 900);
+  }
+  async function runPrecheck() {
+    if (busy) return;
+    if (precheck) { precheckAgain = true; return; }
+    const c = composer();
+    const text = c ? composerText(c) : "";
+    if (!text.trim()) return;
+    precheck = checkWithLocalAI(text).catch(() => null);
+    await precheck;
+    precheck = null;
+    if (precheckAgain) { precheckAgain = false; runPrecheck(); }
+  }
+  document.addEventListener("input", (e) => {
+    const c = composer();
+    if (c && e.target instanceof Node && c.contains(e.target)) schedulePrecheck();
+  }, true);
+
   let busy = false;
   async function protectAndSend(c) {
     if (busy) return;
@@ -208,11 +267,15 @@
       const original = composerText(c);
       let found = [], took = "";
       if (llm.on) {
-        toast(warmState === "loading" ? "🔎 Local AI is loading the model, then checking (first time only)…" : "🔎 Local AI is checking your message…", false, 0);
+        clearTimeout(precheckTimer);
+        // only show "checking" if it actually takes a moment (often it's already done while typing)
+        const waitToast = setTimeout(() => toast(warmState === "loading" ? "🔎 Local AI is loading the model, then checking (first time only)…" : "🔎 Local AI is checking your message…", false, 0), 250);
         const t0 = performance.now();
-        const res = await askLocalAI(original);
+        if (precheck) await precheck;
+        const res = await checkWithLocalAI(original);
+        clearTimeout(waitToast);
         lastCheck = (performance.now() - t0) / 1000;
-        took = ` · checked in ${lastCheck.toFixed(1)} s`;
+        took = res.ok && !res.asked ? " · already checked while you typed" : ` · checked in ${lastCheck.toFixed(1)} s`;
         if (res.ok) warmState = "ready";
         if (!res.ok) { toast(localAIProblem(res), true); LOG("local AI", res); return; }
         if (composerText(composer() || c) !== original) { toast("Your message changed while it was being checked. Press Enter again.", true); return; }

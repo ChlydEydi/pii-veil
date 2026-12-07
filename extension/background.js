@@ -75,12 +75,18 @@ async function detect(url, model, text) {
   const found = [];
   try {
     for (const part of chunks(text)) {
-      const res = await call(url, "/api/chat", {
-        model, stream: false, format: "json", options: { temperature: 0 }, keep_alive: KEEP_ALIVE,
+      // Short answers are faster: without a graphics card most of the time goes into writing
+      // the answer. If the list didn't fit, ask once more with room for a long one.
+      const ask = (num_predict, num_ctx) => call(url, "/api/chat", {
+        model, stream: false, format: "json", options: { temperature: 0, num_predict, num_ctx }, keep_alive: KEEP_ALIVE,
         messages: [{ role: "system", content: PROMPT }, { role: "user", content: part }],
       }, 90000);
-      let items = [];
-      try { items = JSON.parse(res.message.content).entities || []; } catch { items = []; }
+      let res = await ask(384, 2048), items = null;
+      try { items = JSON.parse(res.message.content).entities || []; } catch { items = null; }
+      if (items === null || res.done_reason === "length") {
+        res = await ask(1536, 4096);
+        try { items = JSON.parse(res.message.content).entities || []; } catch { throw Object.assign(new Error("the local AI's answer couldn't be read"), { status: "bad-answer" }); }
+      }
       for (const it of items) {
         const t = String((it && it.text) || "").trim();
         const kind = String((it && it.kind) || "PERSON").toUpperCase();

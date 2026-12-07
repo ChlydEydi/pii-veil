@@ -81,6 +81,28 @@
     hahaha lmao omg btw fyi asap eta np ty cc bcc fw fwd re attn pic eod cob tbc tbd ps nb met meet meets meeting joined join visited visit spoke speak talked talk discussed discuss designer manager boss colleague client customer friend partner wife husband mum mom dad brother sister son daughter uncle aunt cousin intern engineer developer director staff mr mrs ms dr sir madam team guys everyone green white brown
     black gray grey red blue young long king hill wood bell price cook ward well good bad new old big
     small first last next summarise summarize draft reply write`));
+  // Words that are never a name. Only used to decide that a line has NOTHING for the local AI
+  // to look at ("make it shorter", "thanks, looks good"). Names that are also words
+  // (rose, hunter, grace, summer...) are deliberately left out.
+  const ORDINARY = new Set(W(`make made shorter longer short more less formal casual polite friendly professional
+    rewrite redo fix change changes add remove delete explain summary shorten expand simplify improve
+    version versions draft drafts email emails message messages answer text table tables list lists
+    point points bullet bullets paragraph paragraphs sentence sentences word words great nice perfect
+    sure continue try another better worse instead keep tone same different second third one two three
+    four five six seven eight nine ten use using used show shows tell tells give gives check checks
+    looks look looking fine correct wrong right left mistake typo typos format formatting bold
+    italic heading headings title titles subject line lines option options choice pick choose
+    prefer instead also again only just very really quite bit lot lots much many few thing things
+    something anything everything nothing way ways part parts section sections example examples
+    question questions idea ideas help can't don't won't isn't it's that's what's let's i'm you're
+    we're they're yes no ok okay cool awesome thank thanks please could would should translate
+    english chinese japanese spanish french german malay tagalog code script bug error errors issue
+    issues done finish finished start started stop end ending opening closing intro conclusion
+    clearer clear simpler simple detail details detailed brief briefly concise summarise summarize
+    reply replies write wrote written send sent attach attached file files doc document report
+    slide slides sheet spreadsheet chart graph number numbers total totals sum average percent
+    percentage date dates time times today tomorrow yesterday now later morning afternoon evening
+    order orders invoice invoices account accounts ticket tickets case ref reference booking parcel`));
   const NOT_SURNAMES = new Set(W(`The And But For From To In On At Is Was Will Can Has Had Said Says
     Thanks Thank Hi Hello Dear Regards Best Team Monday Tuesday Wednesday Thursday Friday Saturday
     Sunday Please We I He She They Our Your His Her`));
@@ -622,7 +644,17 @@
     2: { name: "Standard", hides: "Also companies, street addresses and account, invoice or order numbers." },
     3: { name: "Strict", hides: "Also places (cities, countries) and money amounts. Claude's time zones, distances and sums may be wrong." },
   };
-  const api = { Shield, detect, luhnOk, LEVELS, GROUPS, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening };
+  /** True when a line has nothing a local AI could find: only ordinary words, numbers,
+   *  emails/links (the rules handle those) and names already remembered (knownNames). */
+  function isOrdinary(text, knownNames) {
+    let t = " " + String(text).toLowerCase() + " ";
+    for (const k of [...(knownNames || [])].sort((a, b) => b.length - a.length))
+      if (k && k.length > 1) t = t.replace(new RegExp(`(?<![\\w@.])${esc(k.toLowerCase())}(?![\\w@])`, "g"), " ");
+    t = t.replace(EMAIL_RE, " ").replace(URL_RE, " ");
+    const words = t.match(/[a-z][a-z'\u2019]*/g) || [];
+    return words.every((w) => { w = w.replace(/\u2019/g, "'"); return w.length < 2 || COMMON_WORDS.has(w) || ORDINARY.has(w); });
+  }
+  const api = { Shield, detect, isOrdinary, luhnOk, LEVELS, GROUPS, encryptText, decryptText, buildCheatsheet, parseCheatsheet, makeSelfOpening };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PiiVeil = api;
 })(typeof self !== "undefined" ? self : this);
