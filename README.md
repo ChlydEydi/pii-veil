@@ -57,7 +57,7 @@ usernames, you have two options:
 
 ```bash
 # tell it who to hide (they become fake *people*)
-python -m veil mask notes.txt --names "chlyde iza,jowie"
+python -m veil mask notes.txt --names "iza,jowie"
 python -m veil mask notes.txt --names-file staff.txt     # one name per line
 
 # or let a small local AI find them (see "Local AI detector" below)
@@ -76,7 +76,7 @@ even in later messages where the detector would have missed it.
    ```
 3. Run any command with `--local-llm`:
    ```bash
-   echo Call john smith 9123 4567 chlyde iza | python -m veil mask - --local-llm http://127.0.0.1:11434/v1 qwen2.5:3b
+   echo Call john smith 9123 4567 iza | python -m veil mask - --local-llm http://127.0.0.1:11434/v1 qwen2.5:3b
    ```
 
 The model runs entirely on your computer. If it isn't running, pii-veil stops
