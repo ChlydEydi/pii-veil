@@ -78,7 +78,7 @@
     saturday sunday jan feb mar apr jun jul aug sep sept oct nov dec i me my mine you your yours he him
     his she her hers it its we us our they them their this that these those who whom whose what which
     when where why how all any both each every few many more most other some such own same lol haha
-    hahaha lmao omg btw fyi asap eta np ty cc bcc fw fwd re attn pic eod cob tbc tbd ps nb met meet meets meeting joined join visited visit spoke speak talked talk discussed discuss designer manager boss colleague client customer friend partner wife husband mum mom dad brother sister son daughter uncle aunt cousin intern engineer developer director staff mr mrs ms dr sir madam team guys everyone green white brown
+    hahaha lmao omg btw fyi asap eta np ty cc bcc fw fwd re attn pic eod cob tbc tbd ps nb office offices team teams company department warehouse hotline courier supplier suppliers vendor vendors store shop branch headquarters hq firm agency met meet meets meeting joined join visited visit spoke speak talked talk discussed discuss designer manager boss colleague client customer friend partner wife husband mum mom dad brother sister son daughter uncle aunt cousin intern engineer developer director staff mr mrs ms dr sir madam team guys everyone green white brown
     black gray grey red blue young long king hill wood bell price cook ward well good bad new old big
     small first last next summarise summarize draft reply write`));
   // Words that are never a name. Only used to decide that a line has NOTHING for the local AI

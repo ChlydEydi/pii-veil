@@ -20,7 +20,9 @@
   let currentKey = null;
   let lastBackup = "";        // when the cheatsheet was last exported
   let level = 2;              // privacy level: 1 Basic, 2 Standard, 3 Strict
-  let llm = { on: false, url: "http://127.0.0.1:11434", model: "qwen2.5:3b" }; // local AI (Ollama)
+  // local AI: "gliner" = built into pii-veil (downloads a model once), "ollama" = Ollama app
+  let llm = { on: false, engine: "gliner", size: "small", url: "http://127.0.0.1:11434", model: "qwen2.5:3b" };
+  const SIZES = { small: { mb: 327, name: "Accurate" }, edge: { mb: 181, name: "Fast" } };
   let chatTitle = "";
   let titleAtSwitch = "";     // tab title when we switched chats; not this chat's title yet
   let switchedAt = 0;
@@ -39,7 +41,8 @@
     names = d.veilNames || [];
     enabled = d.veilEnabled !== false;
     lastBackup = d.veilLastBackup || "";
-    llm = Object.assign(llm, d.veilLlm || {});
+    // people who set up Ollama before 0.9 keep it; new installs start with the built-in model
+    llm = Object.assign(llm, d.veilLlm ? { engine: "ollama" } : {}, d.veilLlm || {});
     setTimeout(warmUp, 1500); // let the page settle first
     level = [1, 2, 3].includes(d.veilLevel) ? d.veilLevel : 2;
     loaded = true;
@@ -171,9 +174,19 @@
   // Load the model ahead of time (page open, switch turned on), so the first message isn't slow.
   let warmState = "";   // "" | "loading" | "ready" | "failed"
   let lastCheck = 0;    // seconds the last local-AI check took
+  const gliner = (op, extra) => new Promise((resolve) => {
+    try {
+      chrome.runtime.sendMessage(Object.assign({ type: "gliner", op, size: llm.size }, extra || {}), (r) =>
+        resolve(r || { ok: false, status: "offline", error: (chrome.runtime.lastError || {}).message || "no answer" }));
+    } catch (e) { resolve({ ok: false, status: "offline", error: e.message }); }
+  });
   function warmUp() {
     if (!llm.on || warmState === "loading") return;
     warmState = "loading"; render();
+    if (llm.engine === "gliner") {
+      gliner("load").then((res) => { warmState = res.ok ? "ready" : "failed"; LOG("warm-up", res); render(); });
+      return;
+    }
     try {
       chrome.runtime.sendMessage({ type: "llm-warm", url: llm.url, model: llm.model }, (res) => {
         warmState = res && res.ok ? "ready" : "failed";
@@ -183,6 +196,7 @@
   }
 
   function askLocalAI(text) {
+    if (llm.engine === "gliner") return gliner("detect", { text });
     return new Promise((resolve) => {
       try {
         chrome.runtime.sendMessage({ type: "llm-detect", url: llm.url, model: llm.model, text }, (res) =>
@@ -192,6 +206,10 @@
   }
   function localAIProblem(res) {
     const keep = " Your message is still in the box.";
+    if (llm.engine === "gliner") {
+      if (res.status === "not-downloaded") return "⚠️ Not sent: the built-in model isn't downloaded yet. Open the pii-veil panel → Local AI tab and click Download." + keep;
+      return `⚠️ Not sent: the built-in model couldn't check your message (${res.error || res.status}). Try again, or turn off Local AI in the panel.` + keep;
+    }
     if (res.status === 403) return "⚠️ Not sent: Ollama blocked pii-veil. Open the pii-veil panel → Local AI tab for the one-time fix." + keep;
     if (res.status === 404) return `⚠️ Not sent: the model "${llm.model}" isn't installed. In Command Prompt run: ollama pull ${llm.model}` + keep;
     if (res.status === "timeout") return "⚠️ Not sent: the local AI took too long. Try again, or turn off Local AI in the panel." + keep;
@@ -205,7 +223,8 @@
   // 3. While you type, finished lines are checked in the background (after a short pause), so
   //    pressing Enter rarely has to wait. Anything not checked yet is still checked before sending.
   const aiCache = new Map(); // "model|line" -> entities found in that line
-  const pieceKey = (p) => `${llm.model}|${p.trim().replace(/\s+/g, " ").toLowerCase()}`;
+  const engineId = () => (llm.engine === "gliner" ? `gliner-${llm.size}` : `ollama-${llm.model}`);
+  const pieceKey = (p) => `${engineId()}|${p.trim().replace(/\s+/g, " ").toLowerCase()}`;
   function splitPieces(text) {
     const out = [];
     for (const line of text.split(/\n+/)) {
@@ -269,7 +288,7 @@
       if (llm.on) {
         clearTimeout(precheckTimer);
         // only show "checking" if it actually takes a moment (often it's already done while typing)
-        const waitToast = setTimeout(() => toast(warmState === "loading" ? "🔎 Local AI is loading the model, then checking (first time only)…" : "🔎 Local AI is checking your message…", false, 0), 250);
+        const waitToast = setTimeout(() => toast(warmState === "loading" ? "🔎 Local AI is loading the model, then checking (first time only)…" : `🔎 ${llm.engine === "gliner" ? "The built-in model" : "Local AI"} is checking your message…`, false, 0), 250);
         const t0 = performance.now();
         if (precheck) await precheck;
         const res = await checkWithLocalAI(original);
@@ -618,6 +637,10 @@
     .lvl { flex: 1; border: none; border-radius: 0; padding: 6px 0; background: #fff; color: #52525b; }
     .lvl + .lvl { border-left: 1px solid #d4d4d8; }
     .lvl.on { background: #4f46e5; color: #fff; font-weight: 600; }
+    .segs { display: flex; border: 1px solid #d4d4d8; border-radius: 8px; overflow: hidden; }
+    .seg { flex: 1; border: none; border-radius: 0; padding: 6px 4px; background: #fff; color: #52525b; }
+    .seg + .seg { border-left: 1px solid #d4d4d8; }
+    .seg.on { background: #4f46e5; color: #fff; font-weight: 600; }
     #levelText.strict { color: #92400e; }
     .viewrow { margin: 10px 0 4px; padding: 10px; border: 1px solid #e4e4e7; border-radius: 10px; background: #fafafa; }
     .viewrow .sub { margin: 2px 0 0; font-size: 12px; }
@@ -719,15 +742,31 @@
     </section>
     <section id="tab-ai" hidden>
       <p class="sub">A small AI model on <b>your own computer</b> reads each message before it's sent and finds names, companies, addresses and ID numbers the built-in rules miss. Nothing leaves your computer.</p>
-      <div class="row viewrow"><div><b>🤖 Use local AI to find more</b><br><span class="sub">Each message takes a few seconds longer.</span></div>
+      <div class="row viewrow"><div><b>🤖 Use local AI to find more</b><br><span class="sub" id="aiCost">Each message takes a moment longer.</span></div>
         <button class="switch" id="aiToggle" title="Use the local AI"></button></div>
+      <h4>Which local AI</h4>
+      <div class="segs" role="radiogroup">
+        <button class="seg eng" data-engine="gliner" role="radio">Built-in (no install)</button>
+        <button class="seg eng" data-engine="ollama" role="radio">Ollama app</button>
+      </div>
+      <div id="glinerBox">
+        <p class="sub" style="margin-top:6px">A name-finding model (GLiNER) that runs inside pii-veil. It's downloaded once from Hugging Face; after that your messages are checked on this computer only.</p>
+        <h4>Model size</h4>
+        <div class="segs" role="radiogroup">
+          <button class="seg gsize" data-size="small" role="radio">Accurate · 327 MB</button>
+          <button class="seg gsize" data-size="edge" role="radio">Fast · 181 MB</button>
+        </div>
+        <div class="row" style="margin-top:8px"><button id="gDownload" class="primary">Download</button><button id="gCheck">Check</button><button id="gForget" class="danger">Remove</button></div>
+        <p class="sub" id="gStatus" style="margin-top:8px"></p>
+      </div>
+      <p class="sub" id="aiSpeed"></p>
+      <div id="ollamaBox">
       <h4>Model</h4>
       <input type="text" id="aiModel" class="field" spellcheck="false">
       <h4>Address</h4>
       <input type="text" id="aiUrl" class="field" spellcheck="false">
       <div class="row" style="margin-top:8px"><button id="aiTest">Test connection</button><button id="aiSave">Save</button></div>
       <p class="sub" id="aiStatus" style="margin-top:8px"></p>
-      <p class="sub" id="aiSpeed"></p>
       <div id="aiFix" class="fix" hidden><b>One-time fix:</b> Ollama only accepts requests from apps it trusts.
         In Command Prompt run:<pre>setx OLLAMA_ORIGINS "chrome-extension://*"</pre>
         then quit Ollama (right-click its icon near the clock → Quit) and open it again.</div>
@@ -735,6 +774,7 @@
       <ol class="sub steps"><li>Install Ollama from <b>ollama.com/download</b> and open it.</li>
         <li>In Command Prompt run <code>ollama pull qwen2.5:3b</code> (about 2 GB, once).</li>
         <li>Click <b>Test connection</b>, then turn the switch on.</li></ol>
+      </div>
     </section>
     <section id="tab-backup" hidden>
       <h4>All chats</h4>
@@ -768,6 +808,7 @@
     $("tab-protect").hidden = t.dataset.tab !== "protect";
     $("tab-backup").hidden = t.dataset.tab !== "backup";
     $("tab-ai").hidden = t.dataset.tab !== "ai";
+    if (t.dataset.tab === "ai" && llm.engine === "gliner") glinerStatus();
     renderAllChats();
     refreshElsewhere();
   }));
@@ -802,6 +843,53 @@
 
   // ---- local AI tab
   function aiStatus(msg, fix) { $("aiStatus").textContent = msg; $("aiFix").hidden = !fix; }
+  function gStatus(msg) { $("gStatus").textContent = msg; }
+  let gPoll = 0;
+  async function glinerStatus() {
+    const r = await gliner("status");
+    if (!r.ok) { gStatus("⚠️ " + (r.error || "the built-in model couldn't start")); return r; }
+    const mb = (n) => Math.round(n / 1e6);
+    const text = {
+      missing: `Not downloaded yet (${SIZES[llm.size].mb} MB, once). Click Download.`,
+      downloading: `Downloading… ${mb(r.got)} of ${mb(r.bytes)} MB (${Math.floor((100 * r.got) / r.bytes)}%)`,
+      verifying: "Checking the downloaded file…",
+      loading: "Starting the model…",
+      downloaded: "✅ Downloaded. It starts when you turn Local AI on.",
+      ready: "✅ Ready. Messages are checked on this computer.",
+      failed: "⚠️ " + (r.error || "it didn't work") + ". Click Download to try again.",
+    }[r.phase] || r.phase;
+    gStatus(text);
+    clearTimeout(gPoll);
+    if (["downloading", "verifying", "loading"].includes(r.phase)) gPoll = setTimeout(glinerStatus, 500);
+    return r;
+  }
+  async function glinerReady(download) {
+    if (download) { setTimeout(glinerStatus, 300); }
+    const res = await gliner("load", { download: !!download });
+    await glinerStatus();
+    if (res.ok) warmState = "ready";
+    return res;
+  }
+  ui.querySelectorAll(".eng").forEach((b) => (b.onclick = () => {
+    if (llm.engine === b.dataset.engine) return;
+    llm.engine = b.dataset.engine; llm.on = false; warmState = ""; save(); render();
+    if (llm.engine === "gliner") glinerStatus();
+    toast(llm.engine === "gliner" ? "Built-in model selected. Turn Local AI on to use it." : "Ollama selected. Test the connection, then turn Local AI on.");
+  }));
+  ui.querySelectorAll(".gsize").forEach((b) => (b.onclick = () => {
+    if (llm.size === b.dataset.size) return;
+    llm.size = b.dataset.size; llm.on = false; warmState = ""; save(); render(); glinerStatus();
+  }));
+  $("gDownload").onclick = async () => {
+    const r = await glinerReady(true);
+    if (r.ok) toast("✅ Built-in model ready. Turn Local AI on to use it.");
+    else toast("⚠️ Download didn't work: " + (r.error || r.status), true);
+  };
+  $("gCheck").onclick = glinerStatus;
+  $("gForget").onclick = async () => {
+    if (llm.engine === "gliner" && llm.on) { llm.on = false; save(); render(); }
+    await gliner("forget"); glinerStatus(); toast("Removed the downloaded model from this computer.");
+  };
   async function testLocalAI() {
     llm.url = $("aiUrl").value.trim() || llm.url;
     llm.model = $("aiModel").value.trim() || llm.model;
@@ -832,6 +920,15 @@
   };
   $("aiToggle").onclick = async () => {
     if (llm.on) { llm.on = false; warmState = ""; save(); render(); return toast("Local AI is off: built-in rules only"); }
+    if (llm.engine === "gliner") {
+      const st = await glinerStatus();
+      if (st.ok && st.phase === "missing") return toast(`Download the built-in model first (${SIZES[llm.size].mb} MB, once): click Download below.`, true);
+      gStatus("Starting the model…");
+      const r = await glinerReady(false);
+      if (!r.ok) return toast("⚠️ The built-in model couldn't start: " + (r.error || r.status), true);
+      llm.on = true; save(); render();
+      return toast("🤖 Local AI is on: the built-in model checks each message before it's sent");
+    }
     if (await testLocalAI()) { llm.on = true; save(); render(); warmUp(); toast("🤖 Local AI is on: it checks each message before it's sent"); }
     else toast("Local AI couldn't be turned on: see the Local AI tab.", true);
   };
@@ -920,11 +1017,16 @@
       $("levelText").className = "sub" + (level === 3 ? " strict" : "");
     }
     if ($("aiSpeed")) {
-      const w = { loading: "⏳ Loading the model…", ready: "✅ Model loaded, stays ready for 30 minutes after each use.", failed: "⚠️ Couldn't load the model in advance." }[warmState] || "";
+      const w = { loading: "⏳ Loading the model…", ready: llm.engine === "gliner" ? "✅ Model loaded." : "✅ Model loaded, stays ready for 30 minutes after each use.", failed: "⚠️ Couldn't load the model in advance." }[warmState] || "";
       $("aiSpeed").textContent = llm.on ? [w, lastCheck ? `Last check took ${lastCheck.toFixed(1)} s.` : ""].filter(Boolean).join(" ") : "";
     }
     if ($("aiToggle")) {
       $("aiToggle").className = "switch" + (llm.on ? " on" : "");
+      ui.querySelectorAll(".eng").forEach((b) => { const on = b.dataset.engine === llm.engine; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
+      ui.querySelectorAll(".gsize").forEach((b) => { const on = b.dataset.size === llm.size; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); });
+      $("glinerBox").hidden = llm.engine !== "gliner";
+      $("ollamaBox").hidden = llm.engine === "gliner";
+      $("aiCost").textContent = llm.engine === "gliner" ? "Usually under a second per message." : "Each message takes a few seconds longer.";
       if (ui.activeElement !== $("aiModel")) $("aiModel").value = llm.model;
       if (ui.activeElement !== $("aiUrl")) $("aiUrl").value = llm.url;
     }

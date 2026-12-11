@@ -52,22 +52,45 @@ messages you send after choosing it.
 
 The built-in rules catch emails, phone numbers, IDs and common first names. A small AI
 model **on your own computer** can also find unusual names, company names, addresses and
-account numbers. Your message never leaves your computer for this check.
+account numbers. Your message never leaves your computer for this check. There are two
+choices in the panel's **Local AI** tab:
+
+### Built-in (no install), recommended
+
+A name-finding model (GLiNER, by Knowledgator, Apache-2.0) that runs inside pii-veil.
+
+1. pii-veil panel → **Local AI** → **Built-in (no install)**.
+2. Pick a size: **Accurate** (327 MB) or **Fast** (181 MB), then click **Download** (once).
+3. Turn the switch on.
+
+Each message is checked in well under a second (0.1–0.4 s in testing, on a 2-core machine), and
+usually it's already done while you type. The model is downloaded once from Hugging Face,
+at a fixed version, and pii-veil checks its SHA-256 fingerprint before using it; a changed
+or damaged file is refused. Hugging Face only sees that the model file was downloaded,
+never your messages. **Remove** deletes it from your computer again.
+
+Tested on the local-AI test messages (`tests/gliner/`): Accurate found 25 of 25 names,
+companies, addresses and IDs, Fast 24 of 25, and both leave words like "cc", "met",
+"designer" and "client" alone.
+
+### Ollama app
 
 1. Install **Ollama** from ollama.com/download and open it.
 2. In Command Prompt: `ollama pull qwen2.5:3b` (about 2 GB, once).
-3. pii-veil panel → **Local AI** tab → **Test connection** → turn the switch on.
+3. pii-veil panel → **Local AI** → **Ollama app** → **Test connection** → turn the switch on.
 
-Each message then takes a few seconds longer; the toast shows how long each check took
-("checked in 4.2 s"). pii-veil loads the model when claude.ai opens and keeps it loaded for
-30 minutes after each use, so only the very first check after a long break is slow. If the local AI is on but not running,
-**the message is not sent** (it stays in the box) and pii-veil tells you why; turn the
-switch off to use the built-in rules only. Names it finds are remembered for the rest of
-that chat, also with the local AI off.
-
-If **Test connection** says Ollama blocked pii-veil, run
+Each message takes a few seconds longer without a graphics card. pii-veil loads the
+model when claude.ai opens and keeps it loaded for 30 minutes after each use. If
+**Test connection** says Ollama blocked pii-veil, run
 `setx OLLAMA_ORIGINS "chrome-extension://*"`, quit Ollama from its tray icon and open it
 again. (Normally not needed: pii-veil handles this itself.)
+
+### Either way
+
+The toast shows how long each check took ("checked in 0.2 s", or "already checked while
+you typed"). If the local AI is on but can't run, **the message is not sent** (it stays in
+the box) and pii-veil tells you why; turn the switch off to use the built-in rules only.
+Names it finds are remembered for the rest of that chat, also with the local AI off.
 
 ## All chats
 

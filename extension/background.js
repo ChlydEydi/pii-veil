@@ -112,6 +112,33 @@ async function warm(url, model) {
   }
 }
 
+// ---- built-in name finder (GLiNER): runs in a hidden extension page (offscreen document),
+// which keeps the model loaded between messages. See offscreen.js.
+let offscreenReady = null;
+function ensureOffscreen() {
+  if (offscreenReady) return offscreenReady;
+  offscreenReady = (async () => {
+    if (chrome.offscreen.hasDocument && await chrome.offscreen.hasDocument()) return;
+    await chrome.offscreen.createDocument({
+      url: "offscreen.html", reasons: ["WORKERS"],
+      justification: "Runs pii-veil's built-in name-finding model on this computer.",
+    });
+  })().catch((e) => { offscreenReady = null; throw e; });
+  return offscreenReady;
+}
+async function gliner(op, msg) {
+  try {
+    await ensureOffscreen();
+    const { veilModelBase } = await chrome.storage.local.get("veilModelBase"); // only set by tests
+    const res = await chrome.runtime.sendMessage({ target: "offscreen", type: `gliner-${op}`, size: msg.size, text: msg.text,
+      download: msg.download, base: veilModelBase || "https://huggingface.co" });
+    return res || { ok: false, status: "offline", error: "the built-in model didn't answer" };
+  } catch (e) {
+    offscreenReady = null; // the page may have been closed; make a new one next time
+    return { ok: false, status: "offline", error: e.message };
+  }
+}
+
 // Which claude.ai chats are open in other tabs? (Needs access to claude.ai tab addresses.)
 async function openChats(sender) {
   try {
@@ -147,6 +174,8 @@ async function allowLocalAI() {
 if (typeof chrome !== "undefined" && chrome.runtime && chrome.runtime.onMessage) {
   if (chrome.declarativeNetRequest) allowLocalAI();
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    if (msg && msg.target === "offscreen") return false; // for the hidden page, not for us
+    if (msg && msg.type === "gliner") { gliner(msg.op, msg).then(reply); return true; }
     if (msg && msg.type === "llm-status") { status(msg.url).then(reply); return true; }
     if (msg && msg.type === "llm-detect") { detect(msg.url, msg.model, msg.text).then(reply); return true; }
     if (msg && msg.type === "llm-warm") { warm(msg.url, msg.model).then(reply); return true; }

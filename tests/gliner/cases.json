@@ -1,0 +1,14 @@
+[
+ {"id":"T3 unusual names","text":"Call john smith 9123 4567 and chlyde iza. Client: Tan & Co, 12 Orchard Road, account AC-77821. Also cc Bernadette Okonkwo.",
+  "must":["john smith","chlyde iza","Tan & Co","12 Orchard Road","AC-77821","Bernadette Okonkwo"],"never":["cc","Call","Client"]},
+ {"id":"T4 rules miss","text":"Summarise: our designer xiaoling from Brightwave Studios met kofi mensah at 88 Robinson Road to discuss invoice INV-2024-0331.",
+  "must":["xiaoling","Brightwave Studios","kofi mensah","88 Robinson Road","INV-2024-0331"],"never":["designer","met","Summarise"]},
+ {"id":"Demo","text":"Please draft a reply to John Smith (john.smith@acme-logistics.com, +65 9123 4567).\nHis parcel for order 48213 never arrived and his colleague sarah tan already chased twice.",
+  "must":["John Smith","sarah tan","48213"],"never":["parcel","colleague"]},
+ {"id":"Contacts","text":"jessica wong - finance @ Marina Holdings, jess.wong@marinaholdings.com, 91234567\nKevin Ng (BrightPath) kevin.ng@brightpath.com tel 6588 2211\nemily chen, emily.chen@@lumen.sg, mobile: +65 8222 3344\nRobert Tan / Tan & Co / rtan@tanco.sg / 9000 111",
+  "must":["jessica wong","Marina Holdings","Kevin Ng","BrightPath","emily chen","Robert Tan","Tan & Co"],"never":["finance","mobile"]},
+ {"id":"Meeting notes","text":"Notes, 25 Nov: Michael Lee will finish the supplier comparison by 2 Dec. Priya Kumar needs budget sign-off from David Wong before ordering. Emily Chen to email the new client to confirm the kickoff date.",
+  "must":["Michael Lee","Priya Kumar","David Wong","Emily Chen"],"never":["supplier","client"]},
+ {"id":"Nothing (1)","text":"make it shorter and more formal please","must":[],"never":["make","formal"]},
+ {"id":"Nothing (2)","text":"Thanks! The designer met the client at the office and they agreed on the budget.","must":[],"never":["designer","client","office","budget"]}
+]
