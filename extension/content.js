@@ -406,6 +406,13 @@
       }
       if (fakeTitle) document.title = fakeTitle;
     } else {
+      // Draft boxes switch back at once: their real text is already known, so there's no
+      // need to wait for them to "settle" like a draft Claude is still writing.
+      for (const [node, rec] of swapped) {
+        if (!node.isConnected) { swapped.delete(node); continue; }
+        if (node.nodeType === Node.TEXT_NODE) { if (node.nodeValue === rec.fake) node.nodeValue = rec.real; continue; }
+        if (node.value === rec.fake) { setBoxValue(node, rec.real); draftSeen.set(node, { v: rec.real, since: Date.now() }); }
+      }
       scheduleUnmask(document.body);
     }
     render();
