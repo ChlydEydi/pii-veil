@@ -351,6 +351,23 @@
       });
     }
 
+    /** The other way round from unmask: put the fakes back into text that shows real values
+     *  (used by "Show the chat as Claude sees it" for drafts that were already made real). */
+    refake(text) {
+      const pairs = this.reversePairs().filter(([f, r]) => r && r.length > 1);
+      if (!pairs.length || !text) return text;
+      pairs.sort((a, b) => b[1].length - a[1].length);
+      const lookup = new Map(pairs.map(([f, r]) => [r.toLowerCase(), f]));
+      const re = new RegExp(`(?<![\\w])(${pairs.map(([, r]) => esc(r)).join("|")})(?![\\w])`, "gi");
+      return text.replace(re, (got) => {
+        const fake = lookup.get(got.toLowerCase());
+        if (fake === undefined) return got;
+        if (got === got.toLowerCase() && !fake.includes("@")) return fake.toLowerCase();
+        if (/^[A-Z][a-z]/.test(got) && fake === fake.toLowerCase()) return fake.replace(/(^|\s)([a-z])/g, (m, sp, c) => sp + c.toUpperCase());
+        return fake;
+      });
+    }
+
     /** [real, fake] rows for the "What Claude saw" panel. */
     /** [{real, fake, group}] for the panel. group: people | contact | org | id | place */
     mappingDetailed() {
@@ -431,7 +448,15 @@
       switch (e.kind) {
         case "PERSON": return this.fakePerson(t);
         case "EMAIL": return this.fakeEmail(t);
-        case "PHONE": return this.value(t, (r) => reshapeDigits(t, r, true));
+        case "PHONE": {
+          // "9123 4567" and "+65 9123 4567" are one number: give them the same fake digits,
+          // each in its own format, or Claude thinks there are two numbers.
+          const loc = localDigits(t);
+          for (const [k, f] of Object.entries(this.tables.value))
+            if (this.kinds[`value:${k}`] === "PHONE" && k !== t.toLowerCase() && loc.length >= 7 && localDigits(k) === loc)
+              return this.value(t, (r) => (this.tries === 0 ? fillDigits(t, localDigits(f)) : reshapeDigits(t, r, true)));
+          return this.value(t, (r) => reshapeDigits(t, r, true));
+        }
         case "NRIC": return this.value(t, (r) => t[0] + Array.from({ length: 7 }, r.digit).join("") + String.fromCharCode(65 + r.int(0, 25)));
         case "CARD": return this.value(t, (r) => fakeCard(t, r));
         case "IP": return this.value(t, (r) => `203.0.113.${r.int(1, 254)}`);
@@ -525,6 +550,14 @@
     if (e.kind !== "PERSON" || words.length > 1) return e.text.length >= 3;
     const w = words[0];
     return w.length >= 3 && !COMMON_WORDS.has(w) && !AMBIGUOUS_LOWER.has(w);
+  }
+  // The digits after a "+65"-style country code
+  const localDigits = (phone) => String(phone).replace(/^\s*\+\d{1,3}[\s-]?/, "").replace(/\D/g, "");
+  // Write `digits` into the shape of `text`, keeping its "+65 " and its spaces and dashes
+  function fillDigits(text, digits) {
+    const m = /^\s*\+\d{1,3}[\s-]?/.exec(text), head = m ? m[0] : "";
+    let i = 0;
+    return head + text.slice(head.length).replace(/\d/g, () => digits[i++] ?? "0");
   }
   function reshapeDigits(text, r, keepPrefix) {
     let out = "", i = 0, firstLocal = true;

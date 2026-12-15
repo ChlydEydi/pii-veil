@@ -423,6 +423,17 @@
         if (node.nodeType === Node.TEXT_NODE) { if (node.nodeValue === rec.real) node.nodeValue = rec.fake; }
         else if (node.value === rec.real) setBoxValue(node, rec.fake);
       }
+      // Draft boxes may have changed since pii-veil filled them (another version picked, or the
+      // card redrawn), so turn whatever real text they hold now back into what Claude wrote.
+      for (const el of draftBoxes()) {
+        if (el.isContentEditable) {
+          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+          while (walker.nextNode()) { const t = walker.currentNode, f = shield.refake(t.nodeValue); if (f !== t.nodeValue) { swapped.set(t, { fake: f, real: t.nodeValue }); t.nodeValue = f; } }
+          continue;
+        }
+        const v = el.value, f = shield.refake(v);
+        if (f !== v) { swapped.set(el, { fake: f, real: v }); setBoxValue(el, f); }
+      }
       if (fakeTitle) document.title = fakeTitle;
     } else {
       // Draft boxes switch back at once: their real text is already known, so there's no
