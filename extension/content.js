@@ -423,17 +423,7 @@
         if (node.nodeType === Node.TEXT_NODE) { if (node.nodeValue === rec.real) node.nodeValue = rec.fake; }
         else if (node.value === rec.real) setBoxValue(node, rec.fake);
       }
-      // Draft boxes may have changed since pii-veil filled them (another version picked, or the
-      // card redrawn), so turn whatever real text they hold now back into what Claude wrote.
-      for (const el of draftBoxes()) {
-        if (el.isContentEditable) {
-          const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-          while (walker.nextNode()) { const t = walker.currentNode, f = shield.refake(t.nodeValue); if (f !== t.nodeValue) { swapped.set(t, { fake: f, real: t.nodeValue }); t.nodeValue = f; } }
-          continue;
-        }
-        const v = el.value, f = shield.refake(v);
-        if (f !== v) { swapped.set(el, { fake: f, real: v }); setBoxValue(el, f); }
-      }
+      refakeDrafts();
       if (fakeTitle) document.title = fakeTitle;
     } else {
       // Draft boxes switch back at once: their real text is already known, so there's no
@@ -443,9 +433,33 @@
         if (node.nodeType === Node.TEXT_NODE) { if (node.nodeValue === rec.fake) node.nodeValue = rec.real; continue; }
         if (node.value === rec.fake) { setBoxValue(node, rec.real); draftSeen.set(node, { v: rec.real, since: Date.now() }); }
       }
+      realDrafts();
       scheduleUnmask(document.body);
     }
     render();
+  }
+  // Claude's view: turn whatever real text the draft boxes hold back into what Claude wrote.
+  // Also run every 800 ms while the view is on, so another draft version (A/B) you switch to shows fakes too.
+  function refakeDrafts() {
+    for (const el of draftBoxes()) {
+      if (el === document.activeElement || el.contains(document.activeElement)) continue;
+      if (el.isContentEditable) {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) { const t = walker.currentNode, f = shield.refake(t.nodeValue); if (f !== t.nodeValue) { swapped.set(t, { fake: f, real: t.nodeValue }); t.nodeValue = f; } }
+        continue;
+      }
+      const v = el.value, f = shield.refake(v);
+      if (f !== v) { swapped.set(el, { fake: f, real: v }); settled.add(f); setBoxValue(el, f); }
+    }
+  }
+  // Leaving Claude's view: every draft box back to real at once (no 2-second wait), unless Claude is still writing one.
+  function realDrafts() {
+    if (claudeWriting()) return;
+    for (const el of draftBoxes()) {
+      if (el === document.activeElement || el.contains(document.activeElement) || el.isContentEditable) continue;
+      const v = el.value, r = shield.unmask(v);
+      if (r !== v) { swapped.set(el, { fake: v, real: r }); settled.add(v); setBoxValue(el, r); draftSeen.set(el, { v: r, since: Date.now() }); }
+    }
   }
 
   function unmaskText(t) {
@@ -473,6 +487,7 @@
   // Only once Claude has FINISHED writing the draft: changing the box mid-stream makes the
   // card treat it as edited by you, and it stops taking Claude's text (the draft gets cut off).
   const draftSeen = new WeakMap(); // box -> { v, since }
+  const settled = new Set(); // draft texts already seen finished: switching back to them needs no wait
   const claudeWriting = () => !!document.querySelector('button[aria-label*="stop" i], [data-is-streaming="true"]');
   // The whole draft card: the nearest box around a "Draft…" field that holds the card's own
   // buttons ("Copy", "Use this version"…). Its subject line may carry another label, or none.
@@ -498,8 +513,9 @@
     draftBoxes().forEach((el) => {
       if (el === document.activeElement || el.contains(document.activeElement)) return; // don't fight the user while typing
       const v = boxValue(el), seen = draftSeen.get(el);
-      if (!seen || seen.v !== v) { draftSeen.set(el, { v, since: Date.now() }); return; }
-      if (writing || Date.now() - seen.since < 2000) return; // still being written
+      const known = settled.has(v) && !writing;
+      if (!known && (!seen || seen.v !== v)) { draftSeen.set(el, { v, since: Date.now() }); return; }
+      if (!known && (writing || Date.now() - seen.since < 2000)) return; // still being written
       const real = shield.unmask(v);
       if (real === v) return;
       if (el.isContentEditable) {
@@ -510,6 +526,7 @@
         return;
       }
       draftSeen.set(el, { v: real, since: Date.now() });
+      settled.add(v);
       swapped.set(el, { fake: v, real });
       setBoxValue(el, real);
     });
@@ -519,8 +536,15 @@
     Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value); // works with React-controlled boxes
     el.dispatchEvent(new Event("input", { bubbles: true }));
   }
+  // Picking another draft version (A/B): check the box right away instead of on the next tick
+  window.addEventListener("click", (e) => {
+    if (!enabled || !claudeView || !e.target.closest || e.target.closest("#pii-veil-root")) return;
+    if (draftBoxes().some((el) => { const c = draftCard(el); return c && c.contains(e.target); }))
+      [40, 200].forEach((ms) => setTimeout(refakeDrafts, ms));
+  }, true);
   setInterval(() => {
     unmaskDraftFields();
+    if (enabled && claudeView && shield.mapping().length) refakeDrafts();
     // browser tab title ("Reply to Dorian Kingsley - Claude")
     if (enabled && !claudeView && shield.mapping().length) {
       const t = shield.unmask(document.title);
@@ -610,7 +634,7 @@
 
   // copying Claude's answer: give the user the real values
   document.addEventListener("copy", (e) => {
-    if (!enabled) return;
+    if (!enabled || claudeView) return; // Claude's view: copy what's on screen (the fakes)
     const sel = window.getSelection();
     if (!sel || sel.isCollapsed || skip(sel.anchorNode && sel.anchorNode.parentElement)) return;
     const txt = sel.toString();
@@ -621,7 +645,7 @@
   // Claude's own "Copy" buttons: clipboard-bridge.js (in the page) asks us for the real text
   window.addEventListener("message", (e) => {
     if (e.source !== window || !e.data || typeof e.data.piiVeilAsk !== "string" || !Array.isArray(e.data.texts)) return;
-    const texts = e.data.texts.map((t) => { t = String(t); try { return enabled ? shield.unmask(t) : t; } catch (_) { return t; } });
+    const texts = e.data.texts.map((t) => { t = String(t); try { return enabled && !claudeView ? shield.unmask(t) : t; } catch (_) { return t; } });
     window.postMessage({ piiVeilReply: e.data.piiVeilAsk, texts }, location.origin);
   });
 
@@ -898,8 +922,11 @@
   };
   $("gCheck").onclick = glinerStatus;
   $("gForget").onclick = async () => {
-    if (llm.engine === "gliner" && llm.on) { llm.on = false; save(); render(); }
-    await gliner("forget"); glinerStatus(); toast("Removed the downloaded model from this computer.");
+    await gliner("forget"); glinerStatus();
+    // Local AI stays on: messages are held back (not sent with the rules only) until you download it again or turn Local AI off
+    toast(llm.engine === "gliner" && llm.on
+      ? "Removed the model from this computer. Local AI is still on, so messages won't be sent until you click Download again or turn Local AI off."
+      : "Removed the downloaded model from this computer.", llm.engine === "gliner" && llm.on);
   };
   async function testLocalAI() {
     llm.url = $("aiUrl").value.trim() || llm.url;

@@ -78,7 +78,7 @@
     saturday sunday jan feb mar apr jun jul aug sep sept oct nov dec i me my mine you your yours he him
     his she her hers it its we us our they them their this that these those who whom whose what which
     when where why how all any both each every few many more most other some such own same lol haha
-    hahaha lmao omg btw fyi asap eta np ty cc bcc fw fwd re attn pic eod cob tbc tbd ps nb office offices team teams company department warehouse hotline courier supplier suppliers vendor vendors store shop branch headquarters hq firm agency met meet meets meeting joined join visited visit spoke speak talked talk discussed discuss designer manager boss colleague client customer friend partner wife husband mum mom dad brother sister son daughter uncle aunt cousin intern engineer developer director staff mr mrs ms dr sir madam team guys everyone green white brown
+    hahaha lmao omg btw fyi asap eta np ty cc bcc fw fwd re attn pic eod cob tbc tbd ps nb office offices team teams company department finance accounts accounting payroll hr sales marketing legal operations ops admin procurement logistics compliance warehouse hotline courier supplier suppliers vendor vendors store shop branch headquarters hq firm agency met meet meets meeting joined join visited visit spoke speak talked talk discussed discuss designer manager boss colleague client customer friend partner wife husband mum mom dad brother sister son daughter uncle aunt cousin intern engineer developer director staff mr mrs ms dr sir madam team guys everyone green white brown
     black gray grey red blue young long king hill wood bell price cook ward well good bad new old big
     small first last next summarise summarize draft reply write`));
   // Words that are never a name. Only used to decide that a line has NOTHING for the local AI
@@ -180,6 +180,7 @@
       let t = String(it.text || "").trim();
       // The local AI sometimes keeps a word next to the name ("cc Bernadette Okonkwo"): drop it
       if (it.kind === "PERSON" || !it.kind) t = trimCommon(t);
+      if (it.kind === "ID") t = stripIdLabel(t);
       if (t.length < 2 || (!t.includes(" ") && COMMON_WORDS.has(t.toLowerCase()))) continue;
       let kind = it.kind === "ORG" ? "ORG" : it.kind === "ADDRESS" ? "ADDRESS" : it.kind === "ID" ? "ID" : "PERSON";
       // An "address" with no number (e.g. "London") is a place: hidden only at Strict, like the rules do
@@ -266,6 +267,10 @@
   }
 
   // Drop ordinary words at either end of a name ("cc Bernadette Okonkwo" -> "Bernadette Okonkwo")
+  // "account AC-77821" -> "AC-77821": Claude often repeats the number without its label
+  const ID_LABEL = /^(?:order|invoice|inv|account|acct|a\/c|ticket|case|ref|reference|booking|tracking|shipment|parcel|policy|claim|member|membership|customer|cust|receipt|transaction|txn|po|quote|quotation|contract|loan|application)\b(?:\s*(?:no\.?|number|num|id|#))?[\s:#.-]*/i;
+  function stripIdLabel(t) { const s = String(t).replace(ID_LABEL, ""); return /\d/.test(s) && s.length >= 3 ? s : t; }
+
   function trimCommon(t) {
     const ws = String(t).trim().split(/\s+/);
     while (ws.length > 1 && COMMON_WORDS.has(ws[0].toLowerCase())) ws.shift();
@@ -337,6 +342,7 @@
     unmaskOnce(text) {
       const pairs = this.reversePairs();
       if (!pairs.length || !text) return text;
+      text = this.unmaskPhones(text);
       const lookup = new Map(pairs.map(([f, r]) => [f.toLowerCase(), r]));
       // A fake can sit next to "." or "@" (e.g. inside a broken email), so only letters/digits bound it.
       const re = new RegExp(`(?<![\\w])(${pairs.map(([f]) => esc(f)).join("|")})(?![\\w])`, "gi");
@@ -349,6 +355,19 @@
           return real.replace(/(^|\s)([a-z])/g, (m, sp, c) => sp + c.toUpperCase());
         return real;
       });
+    }
+
+    /** Phone fakes in any spacing: Claude often re-formats "97135072" as "+65 9713 5072".
+     *  The digits are matched with or without spaces/dashes and the real digits go into Claude's format. */
+    unmaskPhones(text) {
+      for (const [k, f] of Object.entries(this.tables.value)) {
+        if (this.kinds[`value:${k}`] !== "PHONE") continue;
+        const fd = localDigits(f), rd = localDigits(this.originals[`value:${k}`] || k);
+        if (fd.length < 7 || rd.length !== fd.length) continue;
+        const re = new RegExp(`(?<![\\d])${fd.split("").join("[\\s-]?")}(?![\\d])`, "g");
+        text = text.replace(re, (got) => fillDigits(got, rd));
+      }
+      return text;
     }
 
     /** The other way round from unmask: put the fakes back into text that shows real values
@@ -412,6 +431,10 @@
       const pairs = [];
       for (const [t, m] of Object.entries(this.tables)) for (const [k, f] of Object.entries(m)) pairs.push([f, this.originals[`${t}:${k}`] || k]);
       const have = new Set(pairs.map(([f]) => f.toLowerCase()));
+      for (const [k, f] of Object.entries(this.tables.value)) {
+        const real = this.originals[`value:${k}`] || k, f2 = stripIdLabel(f), r2 = stripIdLabel(real);
+        if (f2 !== f && r2 !== real && !have.has(f2.toLowerCase())) { pairs.push([f2, r2]); have.add(f2.toLowerCase()); }
+      }
       for (const [k, f] of Object.entries(this.tables.domain)) {
         const fb = f.split(".")[0], label = k.split(".")[0];
         if (have.has(fb)) continue;

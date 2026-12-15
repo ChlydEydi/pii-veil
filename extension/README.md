@@ -32,7 +32,8 @@ If you forget, pii-veil blocks sending and asks you to refresh.
   messages, Claude's answers, the title, the sidebar and draft cards) to exactly what Claude
   received. A yellow banner shows while it's on; click **Back to real names** to return.
   It changes only what you see on your screen.
-- Copying text from Claude's answer gives you the real names.
+- Copying text from Claude's answer gives you the real names. With "Show the chat as Claude
+  sees it" on, copying gives what you see: the fakes.
 
 ## Privacy levels
 
@@ -67,7 +68,8 @@ Each message is checked in well under a second (0.1–0.4 s in testing, on a 2-c
 usually it's already done while you type. The model is downloaded once from Hugging Face,
 at a fixed version, and pii-veil checks its SHA-256 fingerprint before using it; a changed
 or damaged file is refused. Hugging Face only sees that the model file was downloaded,
-never your messages. **Remove** deletes it from your computer again.
+never your messages. **Remove** deletes it from your computer again. If Local AI is still on, messages are held
+back (not sent with the rules only) until you download it again or turn Local AI off.
 
 Tested on the local-AI test messages (`tests/gliner/`): Accurate found 25 of 25 names,
 companies, addresses and IDs, Fast 24 of 25, and both leave words like "cc", "met",
