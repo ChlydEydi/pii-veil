@@ -791,7 +791,7 @@
           <button class="seg gsize" data-size="small" role="radio">Accurate · 327 MB</button>
           <button class="seg gsize" data-size="edge" role="radio">Fast · 181 MB</button>
         </div>
-        <div class="row" style="margin-top:8px"><button id="gDownload" class="primary">Download</button><button id="gCheck">Check</button><button id="gForget" class="danger">Remove</button></div>
+        <div class="row" style="margin-top:8px"><button id="gDownload" class="primary">Download</button><button id="gCheck">Check</button><button id="gSpeed">Speed test</button><button id="gForget" class="danger">Remove</button></div>
         <p class="sub" id="gStatus" style="margin-top:8px"></p>
       </div>
       <p class="sub" id="aiSpeed"></p>
@@ -894,6 +894,7 @@
       failed: "⚠️ " + (r.error || "it didn't work") + ". Click Download to try again.",
     }[r.phase] || r.phase;
     gStatus(text);
+    if (r.phase === "missing" && (warmState || lastCheck)) { warmState = ""; lastCheck = 0; render(); }
     clearTimeout(gPoll);
     if (["downloading", "verifying", "loading"].includes(r.phase)) gPoll = setTimeout(glinerStatus, 500);
     return r;
@@ -913,16 +914,55 @@
   }));
   ui.querySelectorAll(".gsize").forEach((b) => (b.onclick = () => {
     if (llm.size === b.dataset.size) return;
-    llm.size = b.dataset.size; llm.on = false; warmState = ""; save(); render(); glinerStatus();
+    // Local AI stays on: the new size is used if it's downloaded; if not, messages are held until you download it
+    llm.size = b.dataset.size; warmState = ""; lastCheck = 0; save(); render();
+    glinerStatus().then((r) => {
+      if (!llm.on || llm.engine !== "gliner") return;
+      if (r.ok && r.phase === "missing") toast(`${SIZES[llm.size].name} isn't downloaded yet. Local AI is still on, so messages won't be sent until you click Download or turn Local AI off.`, true);
+      else { warmUp(); toast(`🤖 Now checking with ${SIZES[llm.size].name}.`); }
+    });
   }));
   $("gDownload").onclick = async () => {
     const r = await glinerReady(true);
-    if (r.ok) toast("✅ Built-in model ready. Turn Local AI on to use it.");
+    if (r.ok) toast(llm.on && llm.engine === "gliner" ? "✅ Built-in model ready. Local AI is on: messages are checked with it again." : "✅ Built-in model ready. Turn Local AI on to use it.");
     else toast("⚠️ Download didn't work: " + (r.error || r.status), true);
   };
   $("gCheck").onclick = glinerStatus;
+  // Same 5 messages, 3 rounds each, on the model size that's picked: run it on both sizes to compare.
+  const SPEED_TEXTS = [
+    "Call john smith 9123 4567 and zephra ondo. Client: Tan & Co, 12 Orchard Road, account AC-77821. Also cc Bernadette Okonkwo.",
+    "Summarise: our designer xiaoling from Brightwave Studios met kofi mensah at 88 Robinson Road to discuss invoice INV-2024-0331.",
+    "Please draft a reply to John Smith (john.smith@acme-logistics.com, +65 9123 4567). His parcel for order 48213 never arrived and his colleague sarah tan already chased twice.",
+    "jessica wong - finance @ Marina Holdings, jess.wong@marinaholdings.com, 91234567\nKevin Ng (BrightPath) kevin.ng@brightpath.com tel 6588 2211\nemily chen, emily.chen@@lumen.sg, mobile: +65 8222 3344\nRobert Tan / Tan & Co / rtan@tanco.sg / 9000 111",
+    "Hi team, Aarav Nair from Kestrel Freight will visit the Jurong warehouse on Friday with Siew Ling Ong. Ticket 55120.",
+  ];
+  $("gSpeed").onclick = async () => {
+    const size = llm.size, name = SIZES[size].name;
+    const st = await glinerStatus();
+    if (st.ok && st.phase === "missing") return toast(`Download ${name} first, then run the speed test.`, true);
+    gStatus(`Speed test (${name}): starting the model…`);
+    const ready = await gliner("load", { download: false });
+    if (!ready.ok) return gStatus("⚠️ Speed test: the model couldn't start (" + (ready.error || ready.status) + ")");
+    await gliner("detect", { text: "warm up" });
+    const times = []; let found = 0;
+    for (let round = 0; round < 3; round++)
+      for (const [i, text] of SPEED_TEXTS.entries()) {
+        gStatus(`Speed test (${name}): ${round * SPEED_TEXTS.length + i + 1} of ${3 * SPEED_TEXTS.length}…`);
+        const t0 = performance.now();
+        const res = await gliner("detect", { text });
+        if (!res.ok) return gStatus("⚠️ Speed test stopped: " + (res.error || res.status));
+        times.push(performance.now() - t0);
+        if (round === 0) found += (res.entities || []).length;
+      }
+    times.sort((a, b) => a - b);
+    const avg = times.reduce((a, b) => a + b, 0) / times.length;
+    llm.speed = Object.assign({}, llm.speed, { [size]: { avg: Math.round(avg), slowest: Math.round(times[times.length - 1]), found, at: Date.now() } });
+    save();
+    const line = (k) => llm.speed[k] ? `${SIZES[k].name}: ${(llm.speed[k].avg / 1000).toFixed(2)} s per message (slowest ${(llm.speed[k].slowest / 1000).toFixed(2)} s), ${llm.speed[k].found} items found` : `${SIZES[k].name}: not tested yet`;
+    gStatus(`⏱ Speed test, 5 messages × 3 rounds. ${line("small")}. ${line("edge")}.`);
+  };
   $("gForget").onclick = async () => {
-    await gliner("forget"); glinerStatus();
+    await gliner("forget"); warmState = ""; lastCheck = 0; render(); glinerStatus();
     // Local AI stays on: messages are held back (not sent with the rules only) until you download it again or turn Local AI off
     toast(llm.engine === "gliner" && llm.on
       ? "Removed the model from this computer. Local AI is still on, so messages won't be sent until you click Download again or turn Local AI off."

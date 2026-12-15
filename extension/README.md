@@ -68,7 +68,8 @@ Each message is checked in well under a second (0.1–0.4 s in testing, on a 2-c
 usually it's already done while you type. The model is downloaded once from Hugging Face,
 at a fixed version, and pii-veil checks its SHA-256 fingerprint before using it; a changed
 or damaged file is refused. Hugging Face only sees that the model file was downloaded,
-never your messages. **Remove** deletes it from your computer again. If Local AI is still on, messages are held
+never your messages. **Speed test** times the picked size on 5 sample messages (3 rounds) and shows both sizes' results
+side by side. **Remove** deletes it from your computer again. If Local AI is still on, messages are held
 back (not sent with the rules only) until you download it again or turn Local AI off.
 
 Tested on the local-AI test messages (`tests/gliner/`): Accurate found 25 of 25 names,
