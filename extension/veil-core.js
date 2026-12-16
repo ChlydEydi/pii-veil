@@ -23,7 +23,7 @@
     ruth julie olivia joyce virginia victoria kelly lauren christina joan evelyn judith megan andrea
     cheryl hannah jacqueline martha gloria teresa ann sara madison frances kathryn janice jean abigail
     alice judy sophia isabella denise amber doris marilyn danielle beverly charlotte natalie theresa
-    diana brittany lily mei ling hui yan priya anjali fatimah aisha nur siti kel`));
+    diana brittany lily mei ling hui yan priya anjali fatimah aisha nur siti`));
   const KNOWN_FIRST = new Set([...MALE, ...FEMALE]);
 
   const FAKE_MALE = W(`Arlen Bastian Caspar Dorian Emeric Fabian Garrick Hollis Idris Jasper Kellan
