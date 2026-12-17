@@ -245,6 +245,12 @@
       if (isOrdinary(p, knownNames())) { aiCache.set(k, []); continue; }
       todo.push(p);
     }
+    // Everything already remembered: still make sure the built-in model is on this computer.
+    // Local AI on with no model means "not sent", even for lines checked before it was removed.
+    if (!todo.length && llm.engine === "gliner") {
+      const st = await gliner("status");
+      if (st.ok && st.phase === "missing") return { ok: false, status: "not-downloaded" };
+    }
     if (todo.length) {
       const res = await askLocalAI(todo.join("\n"));
       if (!res.ok) return res;
@@ -295,7 +301,7 @@
         clearTimeout(waitToast);
         lastCheck = (performance.now() - t0) / 1000;
         took = res.ok && !res.asked ? " · already checked while you typed" : ` · checked in ${lastCheck.toFixed(1)} s`;
-        if (res.ok) warmState = "ready";
+        if (res.ok && res.asked) warmState = "ready";
         if (!res.ok) { toast(localAIProblem(res), true); LOG("local AI", res); return; }
         if (composerText(composer() || c) !== original) { toast("Your message changed while it was being checked. Press Enter again.", true); return; }
         found = res.entities;
@@ -962,7 +968,7 @@
     gStatus(`⏱ Speed test, 5 messages × 3 rounds. ${line("small")}. ${line("edge")}.`);
   };
   $("gForget").onclick = async () => {
-    await gliner("forget"); warmState = ""; lastCheck = 0; render(); glinerStatus();
+    await gliner("forget"); aiCache.clear(); warmState = ""; lastCheck = 0; render(); glinerStatus();
     // Local AI stays on: messages are held back (not sent with the rules only) until you download it again or turn Local AI off
     toast(llm.engine === "gliner" && llm.on
       ? "Removed the model from this computer. Local AI is still on, so messages won't be sent until you click Download again or turn Local AI off."
